@@ -1,8 +1,6 @@
 import 'dart:async';
 import '../models/song.dart';
 import 'lyrics_service.dart';
-import '../services/local_notification_service.dart';
-import 'notifications_settings.dart';
 
 class DownloadManager {
   DownloadManager._internal();
@@ -17,12 +15,14 @@ class DownloadManager {
 
   Stream<double> get progressStream => _progressController.stream;
 
-  Future<void> downloadAll(List<Song> songs) async {
-    if (isRunning) return;
+  Future<void> downloadAll(
+    List<Song> songs, {
+    void Function(int completed, int total)? onProgress,
+  }) async {
+    if (isRunning || songs.isEmpty) return;
 
     isRunning = true;
 
-    const notificationId = 1;
     int completed = 0;
     const int poolSize = 3;
 
@@ -32,17 +32,8 @@ class DownloadManager {
     Future<void> startTask(Song song) async {
       await LyricsService.downloadAndSave(song);
       completed++;
-      bool enabled = await NotificationSettings.isEnabled();
       _progressController.add(completed / songs.length);
-
-      if (!enabled) return;
-
-      final notification = LocalNotificationService();
-      notification.showNotification(
-        id: notificationId,
-        progress: completed,
-        max: songs.length,
-      );
+      onProgress?.call(completed, songs.length);
     }
 
     while (pending.isNotEmpty || active.isNotEmpty) {
