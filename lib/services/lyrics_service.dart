@@ -7,6 +7,13 @@ import 'package:path/path.dart' as p;
 
 enum LyricsFetchFailure { notFound, network }
 
+typedef LyricsRepairResult = ({
+  int fixedLrc,
+  int fixedTtml,
+  int totalLrc,
+  int totalTtml,
+});
+
 class LyricsFetchResult {
   final String? lyrics;
   final LyricsFetchFailure? failure;
@@ -116,15 +123,18 @@ class LyricsService {
     // Si LRCLib no encontró (no es error de red), hacer fallback a Kpoe
     if (lyrics == null && fetchResult.failure != LyricsFetchFailure.network) {
       final ttmlSaved = await FileService.saveTTMLForSong(song.path, song);
-      if (ttmlSaved) {
-        return LyricsSaveResult.success();
-      }
-      // También pudo haber salvado LRC como fallback del TTML
       final file = File(song.path);
       final lrcFile = File(
         "${file.parent.path}/${p.basenameWithoutExtension(file.path)}.lrc",
       );
-      if (await lrcFile.exists()) {
+      if (ttmlSaved) {
+        if (!await lrcFile.exists() || await isBadLrcFile(lrcFile.path)) {
+          await FileService.saveLrcFromTtml(song.path, song);
+        }
+        return LyricsSaveResult.success();
+      }
+      // También pudo haber salvado LRC como fallback del TTML
+      if (await lrcFile.exists() && !await isBadLrcFile(lrcFile.path)) {
         return LyricsSaveResult.success();
       }
     }
@@ -164,14 +174,47 @@ class LyricsService {
     }
   }
 
-  /// Escanea canciones de la biblioteca, detecta LRCs dañados y los
-  /// vuelve a descargar. Retorna cuántos se pudieron arreglar del total.
-  static Future<({int fixed, int total})> fixBadLrcFiles(
+  static Future<bool> _redownloadLrcPreservingOnFailure(
+    Song song,
+    String lrcPath,
+  ) async {
+    final lrcFile = File(lrcPath);
+    String? backup;
+    try {
+      if (await lrcFile.exists()) {
+        backup = await lrcFile.readAsString();
+      }
+    } catch (_) {}
+
+    try {
+      if (await lrcFile.exists()) {
+        await lrcFile.delete();
+      }
+      final result = await downloadAndSaveResult(song);
+      if (!result.saved) return false;
+      return await lrcFile.exists() && !await isBadLrcFile(lrcPath);
+    } catch (_) {
+      return false;
+    } finally {
+      final exists = await lrcFile.exists();
+      if (!exists && backup != null) {
+        try {
+          await lrcFile.writeAsString(backup);
+        } catch (_) {}
+      }
+    }
+  }
+
+  /// Escanea canciones de la biblioteca, detecta LRC y TTML dañados y los
+  /// vuelve a descargar. Devuelve cuántos se pudieron reparar de cada tipo.
+  static Future<LyricsRepairResult> fixBadLyricsFiles(
     List<Song> songs, {
     required void Function(int current, int total, String title) onProgress,
   }) async {
-    int fixed = 0;
-    int total = 0;
+    int fixedLrc = 0;
+    int fixedTtml = 0;
+    int totalLrc = 0;
+    int totalTtml = 0;
 
     for (int i = 0; i < songs.length; i++) {
       final song = songs[i];
@@ -179,15 +222,39 @@ class LyricsService {
       final lrcPath =
           '${file.parent.path}/${p.basenameWithoutExtension(file.path)}.lrc';
 
-      if (await isBadLrcFile(lrcPath)) {
-        total++;
-        onProgress(i + 1, songs.length, song.title);
-        final result = await downloadAndSaveResult(song);
-        if (result.saved) fixed++;
+      final badLrc = await isBadLrcFile(lrcPath);
+      final badTtml = await FileService.isBadTtmlFile(song.path);
+      if (!badLrc && !badTtml) continue;
+
+      if (badLrc) totalLrc++;
+      if (badTtml) totalTtml++;
+      onProgress(i + 1, songs.length, song.title);
+
+      if (badTtml) {
+        await FileService.saveTTMLForSong(song.path, song);
+      }
+
+      if (badLrc) {
+        var repaired = await FileService.saveLrcFromTtml(song.path, song);
+        if (!repaired) {
+          repaired = await _redownloadLrcPreservingOnFailure(song, lrcPath);
+        }
+      }
+
+      if (badLrc && !await isBadLrcFile(lrcPath)) {
+        fixedLrc++;
+      }
+      if (badTtml && !await FileService.isBadTtmlFile(song.path)) {
+        fixedTtml++;
       }
     }
 
-    return (fixed: fixed, total: total);
+    return (
+      fixedLrc: fixedLrc,
+      fixedTtml: fixedTtml,
+      totalLrc: totalLrc,
+      totalTtml: totalTtml,
+    );
   }
 
   static Future<bool> saveManualResult(Song song, LyricResult result) async {
