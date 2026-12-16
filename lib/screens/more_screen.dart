@@ -36,14 +36,18 @@ class _MoreScreenState extends State<MoreScreen> {
     setState(() {});
   }
 
-  void _fixBadLrcs(BuildContext context) {
+  void _fixBadLyrics(BuildContext context) {
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (ctx) {
-        int fixed = 0;
-        int total = 0;
+        int fixedLrc = 0;
+        int fixedTtml = 0;
+        int totalLrc = 0;
+        int totalTtml = 0;
+        bool finished = false;
         String currentSong = '';
+        String? error;
         bool started = false;
 
         return StatefulBuilder(
@@ -51,32 +55,56 @@ class _MoreScreenState extends State<MoreScreen> {
             if (!started) {
               started = true;
               Future.microtask(() async {
-                final result = await LyricsService.fixBadLrcFiles(
-                  FileService.librarySongs,
-                  onProgress: (i, totalSongs, title) {
-                    setDialogState(() {
-                      currentSong = title;
-                    });
-                  },
-                );
-                setDialogState(() {
-                  fixed = result.fixed;
-                  total = result.total;
-                });
+                try {
+                  final result = await LyricsService.fixBadLyricsFiles(
+                    FileService.librarySongs,
+                    onProgress: (i, totalSongs, title) {
+                      if (!ctx.mounted) return;
+                      setDialogState(() {
+                        currentSong = title;
+                      });
+                    },
+                  );
+                  if (!ctx.mounted) return;
+                  setDialogState(() {
+                    fixedLrc = result.fixedLrc;
+                    fixedTtml = result.fixedTtml;
+                    totalLrc = result.totalLrc;
+                    totalTtml = result.totalTtml;
+                    finished = true;
+                  });
+                } catch (_) {
+                  if (!ctx.mounted) return;
+                  setDialogState(() {
+                    error = 'No se pudieron reparar las letras dañadas.';
+                    finished = true;
+                  });
+                }
               });
             }
+
+            final int totalIssues = totalLrc + totalTtml;
+            final String title = !finished
+                ? (totalIssues == 0
+                      ? 'Buscando letras dañadas...'
+                      : 'Reparando...')
+                : error != null
+                ? 'Error al reparar'
+                : 'Reparación completa';
+            final String message =
+                error ??
+                (totalIssues == 0
+                    ? 'No se encontraron LRC ni TTML dañados.'
+                    : 'Se repararon $fixedLrc de $totalLrc LRC y '
+                          '$fixedTtml de $totalTtml TTML dañados.');
 
             return AlertDialog(
               backgroundColor: const Color(0xFF0D1B2A),
               title: Text(
-                total == 0 && fixed == 0 && currentSong.isEmpty
-                    ? 'Buscando LRC dañados...'
-                    : total == 0 && fixed == 0
-                    ? 'Reparando...'
-                    : 'Reparación completa',
+                title,
                 style: const TextStyle(color: Colors.white),
               ),
-              content: total == 0 && fixed == 0
+              content: !finished
                   ? Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -98,9 +126,7 @@ class _MoreScreenState extends State<MoreScreen> {
                       ],
                     )
                   : Text(
-                      total > 0
-                          ? 'Se repararon $fixed de $total LRC dañados.'
-                          : 'No se encontraron LRC dañados.',
+                      message,
                       style: const TextStyle(color: Colors.white70),
                     ),
               actions: [
@@ -236,14 +262,14 @@ class _MoreScreenState extends State<MoreScreen> {
           ListTile(
             leading: Icon(Icons.healing, color: Colors.orangeAccent),
             title: Text(
-              'Reparar LRC dañados',
+              'Reparar letras dañadas',
               style: TextStyle(color: Colors.white),
             ),
             subtitle: const Text(
-              'Re-descarga LRC con timestamps incorrectos',
+              'Re-descarga LRC y TTML con datos incorrectos',
               style: TextStyle(color: Colors.white60, fontSize: 11),
             ),
-            onTap: () => _fixBadLrcs(context),
+            onTap: () => _fixBadLyrics(context),
           ),
           ListTile(
             leading: Icon(Icons.info, color: Colors.white),

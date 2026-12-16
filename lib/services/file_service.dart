@@ -113,10 +113,23 @@ class FileService {
   }
 
   static bool _isValidTtml(String contents) {
-    if (!contents.contains('<tt') && !contents.contains('<?xml')) {
-      return false;
-    }
-    return contents.trim().length > 100;
+    final trimmed = contents.trim();
+    if (trimmed.length <= 100) return false;
+
+    final lower = trimmed.toLowerCase();
+    if (!lower.contains('<tt') || !lower.contains('</tt>')) return false;
+    if (!lower.contains('<p') || !lower.contains('</p>')) return false;
+
+    // Un TTML útil debe producir al menos una línea LRC con timing real.
+    final lrc = KpoeRemoteService.convertTtmlToLrc(trimmed);
+    if (lrc.trim().isEmpty) return false;
+
+    final tsRe = RegExp(r'^\[(\d{2}:\d{2}\.\d{2})\]');
+    final tsLines =
+        lrc.split('\n').where((line) => tsRe.hasMatch(line)).toList();
+    if (tsLines.isEmpty) return false;
+
+    return !tsLines.every((line) => line.startsWith('[00:00.00]'));
   }
 
   static Future<bool> _hasValidTtml(String songPath) async {
@@ -126,6 +139,18 @@ class FileService {
       return _isValidTtml(await ttmlFile.readAsString());
     } catch (_) {
       return false;
+    }
+  }
+
+  /// Devuelve true si existe un TTML para la canción pero está dañado.
+  /// Un TTML ausente no se considera dañado.
+  static Future<bool> isBadTtmlFile(String songPath) async {
+    final ttmlFile = File(_ttmlPathFor(songPath));
+    if (!await ttmlFile.exists()) return false;
+    try {
+      return !_isValidTtml(await ttmlFile.readAsString());
+    } catch (_) {
+      return true;
     }
   }
 
@@ -141,24 +166,42 @@ class FileService {
     );
   }
 
-  static Future<void> _saveTtmlAsLrcFallback(
+  static Future<bool> _saveTtmlAsLrcFallback(
     String songPath,
     Song song,
     String ttmlContent, {
     String source = 'Lyrics+',
   }) async {
     final lrcLyrics = KpoeRemoteService.convertTtmlToLrc(ttmlContent);
-    if (lrcLyrics.trim().isEmpty) return;
+    if (lrcLyrics.trim().isEmpty) return false;
 
     // No guardar si todos los timestamps son 00:00.00 (fuente sin timing real)
     final tsRe = RegExp(r'^\[(\d{2}:\d{2}\.\d{2})\]');
     final tsLines =
         lrcLyrics.split('\n').where((l) => tsRe.hasMatch(l)).toList();
     if (tsLines.isNotEmpty && tsLines.every((l) => l.startsWith('[00:00.00]'))) {
-      return;
+      return false;
     }
 
     await saveLRC(songPath, lrcLyrics, song, source: source);
+    return true;
+  }
+
+  /// Regenera y sobrescribe el LRC usando el TTML local de la canción.
+  /// Devuelve false si el TTML falta, está dañado o no tiene timing real.
+  static Future<bool> saveLrcFromTtml(String songPath, Song song) async {
+    try {
+      final ttml = await File(_ttmlPathFor(songPath)).readAsString();
+      if (!_isValidTtml(ttml)) return false;
+      return await _saveTtmlAsLrcFallback(
+        songPath,
+        song,
+        ttml,
+        source: 'TTML',
+      );
+    } catch (_) {
+      return false;
+    }
   }
 
   static Future<void> _saveLrcFromTtmlIfMissing(
