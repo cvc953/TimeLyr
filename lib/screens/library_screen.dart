@@ -36,6 +36,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   List<Song> filteredSongs = [];
   bool downloadingAll = false;
   Set<String> downloadingSongs = {};
+  final Set<String> _downloadingTtml = {};
   final Map<String, Uint8List?> artworkCache = {};
   final Set<String> _artworkLoading = {};
   final Map<String, _LyricStatus> _lyricStatusByPath = {};
@@ -219,6 +220,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   Future<void> downloadOne(Song song) async {
+    if (downloadingSongs.contains(song.path) ||
+        _downloadingTtml.contains(song.path)) {
+      return;
+    }
+
     setState(() {
       downloadingSongs.add(song.path);
     });
@@ -245,6 +251,43 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
     _lyricStatusByPath[song.path] = await _buildLyricStatus(song);
     _applyFilters();
+  }
+
+  Future<void> _downloadTtmlOnly(Song song) async {
+    if (_downloadingTtml.contains(song.path) ||
+        downloadingSongs.contains(song.path) ||
+        dm.isRunning) {
+      return;
+    }
+
+    setState(() {
+      _downloadingTtml.add(song.path);
+    });
+
+    bool saved = false;
+    try {
+      saved = await FileService.saveTTMLForSong(song.path, song);
+    } catch (_) {
+      saved = false;
+    } finally {
+      if (mounted) {
+        setState(() {
+          _downloadingTtml.remove(song.path);
+        });
+      } else {
+        _downloadingTtml.remove(song.path);
+      }
+    }
+
+    _lyricStatusByPath[song.path] = await _buildLyricStatus(song);
+    if (!mounted) return;
+    _applyFilters();
+
+    if (!saved) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text("No se encontró TTML para ${song.title}")),
+      );
+    }
   }
 
   Future<void> downloadPool(List<Song> songs, int poolSize) async {
@@ -680,33 +723,81 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
         const SizedBox(width: 8),
 
-        // Descarga / loader / check
-        (songState == SongLyricState.ttmlReady)
-            ? const Icon(
-                Icons.check_circle,
-                color: Colors.greenAccent,
-                size: 28,
-              )
-            : (songState == SongLyricState.lrcOnly)
-            ? const Icon(
-                Icons.library_music,
-                color: Colors.amberAccent,
-                size: 26,
-              )
-            : downloadingSongs.contains(song.path) || dm.isRunning
-            ? const SizedBox(
-                width: 26,
-                height: 26,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.5,
-                  color: Colors.white,
-                ),
-              )
-            : IconButton(
-                onPressed: () => downloadOne(song),
-                icon: const Icon(Icons.download, color: Colors.white, size: 26),
-              ),
+        // Estado por tipo: LRC y TTML. Si falta uno, se muestra su descarga.
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _buildLyricTypeIcon(
+              present: lyricStatus.hasLrc,
+              icon: Icons.lyrics,
+              color: Colors.amberAccent,
+              label: 'LRC',
+              downloading:
+                  downloadingSongs.contains(song.path) || dm.isRunning,
+              onDownload: () => downloadOne(song),
+            ),
+            _buildLyricTypeIcon(
+              present: lyricStatus.hasTtml,
+              icon: Icons.subtitles,
+              color: Colors.greenAccent,
+              label: 'TTML',
+              downloading:
+                  downloadingSongs.contains(song.path) ||
+                  _downloadingTtml.contains(song.path) ||
+                  dm.isRunning,
+              onDownload: () => _downloadTtmlOnly(song),
+            ),
+          ],
+        ),
       ],
+    );
+  }
+
+  Widget _buildLyricTypeIcon({
+    required bool present,
+    required IconData icon,
+    required Color color,
+    required String label,
+    required bool downloading,
+    required VoidCallback onDownload,
+  }) {
+    if (present) {
+      return SizedBox(
+        width: 32,
+        height: 32,
+        child: Center(
+          child: Tooltip(
+            message: '$label descargado',
+            child: Icon(icon, color: color, size: 24),
+          ),
+        ),
+      );
+    }
+
+    if (downloading) {
+      return const SizedBox(
+        width: 32,
+        height: 32,
+        child: Padding(
+          padding: EdgeInsets.all(5),
+          child: CircularProgressIndicator(
+            strokeWidth: 2.2,
+            color: Colors.white,
+          ),
+        ),
+      );
+    }
+
+    return SizedBox(
+      width: 32,
+      height: 32,
+      child: IconButton(
+        onPressed: onDownload,
+        tooltip: 'Descargar $label',
+        padding: EdgeInsets.zero,
+        iconSize: 24,
+        icon: const Icon(Icons.download, color: Colors.white70),
+      ),
     );
   }
 
