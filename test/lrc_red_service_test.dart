@@ -133,6 +133,104 @@ void main() {
 
       expect(best, isNull);
     });
+
+    test('rechaza el mismo título de otro artista aunque la duración coincida', () {
+      const wrongArtist = LrcRedTrack(
+        isrc: 'WRONG',
+        title: 'Creep',
+        artist: 'Lena Hall',
+        durationSeconds: 238,
+      );
+
+      final score = LrcRedService.scoreTrack(
+        wrongArtist,
+        title: 'Creep',
+        artist: 'Radiohead',
+        durationSeconds: 238,
+      );
+      expect(score, lessThan(0.7));
+
+      final best = LrcRedService.selectBest(
+        [wrongArtist],
+        title: 'Creep',
+        artist: 'Radiohead',
+        durationSeconds: 238,
+      );
+      expect(best, isNull);
+    });
+
+    test('rechaza otra versión de la misma canción con duración distinta', () {
+      const liveVersion = LrcRedTrack(
+        isrc: 'LIVE',
+        title: 'Creep',
+        artist: 'Radiohead',
+        durationSeconds: 258,
+      );
+
+      final score = LrcRedService.scoreTrack(
+        liveVersion,
+        title: 'Creep',
+        artist: 'Radiohead',
+        durationSeconds: 238,
+      );
+      expect(score, lessThan(0.7));
+
+      final best = LrcRedService.selectBest(
+        [liveVersion],
+        title: 'Creep',
+        artist: 'Radiohead',
+        durationSeconds: 238,
+      );
+      expect(best, isNull);
+    });
+
+    test('rechaza una versión acústica con el mismo artista y título base', () {
+      const acousticVersion = LrcRedTrack(
+        isrc: 'ACOUSTIC',
+        title: 'Creep (Acoustic)',
+        artist: 'Radiohead',
+        durationSeconds: 238,
+      );
+
+      final best = LrcRedService.selectBest(
+        [acousticVersion],
+        title: 'Creep',
+        artist: 'Radiohead',
+        durationSeconds: 238,
+      );
+
+      expect(best, isNull);
+    });
+
+    test('acepta diferencias de formato en el artista y remasters', () {
+      const remaster = LrcRedTrack(
+        isrc: 'REMASTER',
+        title: 'Creep',
+        artist: 'Radiohead',
+        durationSeconds: 238,
+      );
+
+      final still = LrcRedService.scoreTrack(
+        const LrcRedTrack(
+          isrc: 'BEATLES',
+          title: 'Something',
+          artist: 'Beatles',
+          durationSeconds: 183,
+        ),
+        title: 'Something',
+        artist: 'The Beatles',
+        durationSeconds: 183,
+      );
+      final remasterScore = LrcRedService.scoreTrack(
+        remaster,
+        title: 'Creep (Remastered 2009)',
+        artist: 'Radiohead',
+        durationSeconds: 239,
+      );
+
+      expect(still, greaterThanOrEqualTo(0.7));
+      expect(remasterScore, greaterThanOrEqualTo(0.7));
+    });
   });
 
   group('LrcRedService.scoreTrack', () {
