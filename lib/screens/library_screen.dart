@@ -11,6 +11,8 @@ import '../models/song.dart';
 import 'lyrics_viewer.dart';
 import 'dart:typed_data';
 import '../services/download_manager.dart';
+import '../services/local_notification_service.dart';
+import '../services/notifications_settings.dart';
 import 'package:path/path.dart' as p;
 
 enum LyricFilter { all, noLyrics, lrcOnly, ttmlReady }
@@ -336,6 +338,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   Future<void> downloadAll() async {
+    if (downloadingAll) return;
+
+    setState(() {
+      downloadingAll = true;
+    });
+
     final listToDownload = filteredSongs.isNotEmpty ? filteredSongs : allSongs;
 
     // Separar canciones sin LRC (para descargar LRC + TTML) y canciones
@@ -352,34 +360,86 @@ class _LibraryScreenState extends State<LibraryScreen> {
           const _LyricStatus(hasLrc: false, hasTtml: false);
       return status.hasLrc;
     }).toList();
-    // Escuchar progreso
-    DownloadManager().progressStream.listen((p) {
-      setState(() => dm.progress = p);
-    });
+
+    final totalToDownload = listToDownload.length;
+    final notification = LocalNotificationService();
+    bool notificationsEnabled = false;
+    try {
+      notificationsEnabled = await NotificationSettings.isEnabled();
+    } catch (_) {
+      notificationsEnabled = false;
+    }
+
+    Future<void> showProgress(int completed) async {
+      if (!notificationsEnabled || totalToDownload == 0) return;
+      try {
+        await notification.showNotification(
+          id: 1,
+          progress: completed,
+          max: totalToDownload,
+        );
+      } catch (_) {
+        // Un fallo de notificación no debe interrumpir las descargas.
+      }
+    }
+
+    Future<void> notificationUpdates = Future<void>.value();
+
+    void queueProgress(int completed) {
+      if (!notificationsEnabled || totalToDownload == 0) return;
+      notificationUpdates = notificationUpdates.then(
+        (_) => showProgress(completed),
+      );
+    }
+
+    // Mostrar la notificación una sola vez al iniciar las descargas.
+    if (notificationsEnabled && totalToDownload > 0) {
+      try {
+        await notification.showNotification(
+          id: 1,
+          progress: 0,
+          max: totalToDownload,
+        );
+      } catch (_) {
+        notificationsEnabled = false;
+      }
+    }
 
     // Progreso TTML
     int ttmlCompleted = 0;
-    final totalTtml = filteredSongs.length;
+    final totalTtml = listWithLrc.length;
 
-    setState(() {
-      downloadingAll = true;
+    // Escuchar progreso de la descarga de LRC para la barra de la UI.
+    final progressSub = DownloadManager().progressStream.listen((p) {
+      if (!mounted) return;
+      setState(() => dm.progress = p);
     });
 
-    // Descarga LRC (y TTML) para las canciones que no tienen LRC
-    await DownloadManager().downloadAll(listWithoutLrc);
+    // Descarga LRC (y TTML) para las canciones que no tienen LRC.
+    await DownloadManager().downloadAll(
+      listWithoutLrc,
+      onProgress: (completed, _) => queueProgress(completed),
+    );
 
-    // Para las canciones que ya tienen LRC, intentar descargar/guardar solo el TTML
+    // Para las canciones que ya tienen LRC, intentar descargar/guardar solo el TTML.
     try {
       final futures = listWithLrc.map((s) async {
         final result = await FileService.saveTTMLForSong(s.path, s);
         ttmlCompleted++;
-        setState(() {
-          ttmlProgress = ttmlCompleted / totalTtml;
-        });
+        if (mounted && totalTtml > 0) {
+          setState(() {
+            ttmlProgress = ttmlCompleted / totalTtml;
+          });
+        }
+        queueProgress(listWithoutLrc.length + ttmlCompleted);
         return result;
       });
       await Future.wait(futures);
     } catch (_) {}
+
+    await progressSub.cancel();
+    await notificationUpdates;
+    await showProgress(totalToDownload);
 
     setState(() {
       downloadingAll = false;
