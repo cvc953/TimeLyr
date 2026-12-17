@@ -73,6 +73,19 @@ void main() {
       expect(await FileService.isBadTtmlFile(song.path), isFalse);
     });
 
+    test('isBadLrcFile detecta un LRC cuyo timing excede la canción', () async {
+      await File(lrcPath).writeAsString('[05:00.00]Muy tarde\n');
+
+      expect(
+        await LyricsService.isBadLrcFile(
+          lrcPath,
+          durationSeconds: song.durationSeconds,
+        ),
+        isTrue,
+      );
+      expect(await LyricsService.isBadLrcFile(lrcPath), isFalse);
+    });
+
     test('saveLrcFromTtml sobrescribe un LRC dañado', () async {
       await File(lrcPath).writeAsString('[00:00.00]Mala\n');
       await File(ttmlPath).writeAsString(validTtml);

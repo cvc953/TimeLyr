@@ -161,7 +161,7 @@ class LrcRedService {
   };
 
   static final RegExp _versionMarker = RegExp(
-    r'[\(\[]([^\)\]]*(remaster|live|version|edit|deluxe|acoustic|mono|stereo)[^\)\]]*)[\)\]]',
+    r'[\(\[]([^\)\]]*(remaster|album version|mono|stereo)[^\)\]]*)[\)\]]',
     caseSensitive: false,
   );
 
@@ -233,25 +233,32 @@ class LrcRedService {
   }) {
     final normalizedTitle = _normalizeText(title);
     final normalizedArtist = _normalizeText(artist);
+    final candidateTitle = _normalizeText(track.title);
+    final candidateArtist = _normalizeText(track.artist);
 
-    var score = _fieldScore(
-      source: normalizedTitle,
-      target: _normalizeText(track.title),
-      exactWeight: 0.6,
-      containsWeight: 0.4,
-      overlapWeight: 0.35,
-    );
+    if (normalizedArtist.isNotEmpty) {
+      if (candidateArtist.isEmpty ||
+          !_artistCompatible(normalizedArtist, candidateArtist)) {
+        return 0;
+      }
+    }
 
-    score += _fieldScore(
-      source: normalizedArtist,
-      target: _normalizeText(track.artist),
-      exactWeight: 0.3,
-      containsWeight: 0.2,
-      overlapWeight: 0.2,
-    );
+    if (durationSeconds > 0 && track.durationSeconds > 0) {
+      final diff = (track.durationSeconds - durationSeconds).abs();
+      if (diff > _durationTolerance(durationSeconds)) return 0;
+    }
+
+    var score = _titleScore(normalizedTitle, candidateTitle);
+    score += _artistScore(normalizedArtist, candidateArtist);
 
     if (durationSeconds > 0 && track.durationSeconds > 0) {
       score += _durationScore(track.durationSeconds, durationSeconds);
+    }
+
+    final normalizedAlbum = _normalizeText(album);
+    if (normalizedAlbum.isNotEmpty &&
+        normalizedAlbum == _normalizeText(track.album)) {
+      score += 0.05;
     }
 
     return score;
@@ -429,19 +436,44 @@ class LrcRedService {
     }
   }
 
-  static double _fieldScore({
-    required String source,
-    required String target,
-    required double exactWeight,
-    required double containsWeight,
-    required double overlapWeight,
-  }) {
+  static double _titleScore(String source, String target) {
     if (source.isEmpty || target.isEmpty) return 0;
-    if (source == target) return exactWeight;
-    if (source.contains(target) || target.contains(source)) {
-      return containsWeight;
+    if (source == target || _compact(source) == _compact(target)) return 0.6;
+    return _tokenOverlap(source, target) * 0.35;
+  }
+
+  static double _artistScore(String source, String target) {
+    if (source.isEmpty || target.isEmpty) return 0;
+    final sourceCompact = _compact(source);
+    final targetCompact = _compact(target);
+    if (source == target || sourceCompact == targetCompact) return 0.3;
+    if (source.contains(target) ||
+        target.contains(source) ||
+        sourceCompact.contains(targetCompact) ||
+        targetCompact.contains(sourceCompact)) {
+      return 0.2;
     }
-    return _tokenOverlap(source, target) * overlapWeight;
+    return _tokenOverlap(source, target) * 0.2;
+  }
+
+  static bool _artistCompatible(String source, String target) {
+    if (source == target) return true;
+    final sourceCompact = _compact(source);
+    final targetCompact = _compact(target);
+    if (sourceCompact == targetCompact) return true;
+    if (source.contains(target) || target.contains(source)) return true;
+    if (sourceCompact.contains(targetCompact) ||
+        targetCompact.contains(sourceCompact)) {
+      return true;
+    }
+    return _tokenOverlap(source, target) >= 0.5;
+  }
+
+  static String _compact(String value) => value.replaceAll(' ', '');
+
+  static double _durationTolerance(int expectedSeconds) {
+    final ratio = expectedSeconds * 0.02;
+    return ratio > 4 ? ratio : 4;
   }
 
   static double _tokenOverlap(String a, String b) {
@@ -459,8 +491,8 @@ class LrcRedService {
     final diff = (candidateSeconds - expectedSeconds).abs();
     if (diff <= 2) return 0.15;
     if (diff <= 5) return 0.10;
-    if (diff <= 12) return 0.05;
-    return -0.10;
+    if (diff <= _durationTolerance(expectedSeconds)) return 0.05;
+    return 0;
   }
 
   static String _normalizeText(String value) {

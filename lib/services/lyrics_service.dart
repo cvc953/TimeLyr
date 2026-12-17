@@ -128,13 +128,21 @@ class LyricsService {
         "${file.parent.path}/${p.basenameWithoutExtension(file.path)}.lrc",
       );
       if (ttmlSaved) {
-        if (!await lrcFile.exists() || await isBadLrcFile(lrcFile.path)) {
+        if (!await lrcFile.exists() ||
+            await isBadLrcFile(
+              lrcFile.path,
+              durationSeconds: song.durationSeconds,
+            )) {
           await FileService.saveLrcFromTtml(song.path, song);
         }
         return LyricsSaveResult.success();
       }
       // También pudo haber salvado LRC como fallback del TTML
-      if (await lrcFile.exists() && !await isBadLrcFile(lrcFile.path)) {
+      if (await lrcFile.exists() &&
+          !await isBadLrcFile(
+            lrcFile.path,
+            durationSeconds: song.durationSeconds,
+          )) {
         return LyricsSaveResult.success();
       }
     }
@@ -158,17 +166,34 @@ class LyricsService {
   }
 
   /// Revisa si un archivo .lrc tiene solo timestamps [00:00.00]
-  /// (indica que falló la conversión TTML->LRC y se guardó mal).
-  static Future<bool> isBadLrcFile(String lrcPath) async {
+  /// (indica que falló la conversión TTML->LRC y se guardó mal), o si su
+  /// timing excede claramente la duración de la canción.
+  static Future<bool> isBadLrcFile(
+    String lrcPath, {
+    int durationSeconds = 0,
+  }) async {
     try {
       final file = File(lrcPath);
       if (!await file.exists()) return false;
       final content = await file.readAsString();
-      final tsRe = RegExp(r'^\[(\d{2}:\d{2}\.\d{2})\]');
+      final tsRe = RegExp(r'^\[(\d{2}):(\d{2})\.(\d{2})\]');
       final tsLines =
           content.split('\n').where((l) => tsRe.hasMatch(l)).toList();
       if (tsLines.isEmpty) return false;
-      return tsLines.every((l) => l.startsWith('[00:00.00]'));
+      if (tsLines.every((l) => l.startsWith('[00:00.00]'))) return true;
+      if (durationSeconds <= 0) return false;
+
+      double maxSeconds = 0;
+      for (final line in tsLines) {
+        final match = tsRe.firstMatch(line);
+        if (match == null) continue;
+        final minutes = int.parse(match.group(1)!);
+        final seconds = int.parse(match.group(2)!);
+        final centis = int.parse(match.group(3)!);
+        final total = minutes * 60 + seconds + centis / 100;
+        if (total > maxSeconds) maxSeconds = total;
+      }
+      return maxSeconds > durationSeconds + 10;
     } catch (_) {
       return false;
     }
@@ -192,7 +217,11 @@ class LyricsService {
       }
       final result = await downloadAndSaveResult(song);
       if (!result.saved) return false;
-      return await lrcFile.exists() && !await isBadLrcFile(lrcPath);
+      return await lrcFile.exists() &&
+          !await isBadLrcFile(
+            lrcPath,
+            durationSeconds: song.durationSeconds,
+          );
     } catch (_) {
       return false;
     } finally {
@@ -222,8 +251,14 @@ class LyricsService {
       final lrcPath =
           '${file.parent.path}/${p.basenameWithoutExtension(file.path)}.lrc';
 
-      final badLrc = await isBadLrcFile(lrcPath);
-      final badTtml = await FileService.isBadTtmlFile(song.path);
+      final badLrc = await isBadLrcFile(
+        lrcPath,
+        durationSeconds: song.durationSeconds,
+      );
+      final badTtml = await FileService.isBadTtmlFile(
+        song.path,
+        durationSeconds: song.durationSeconds,
+      );
       if (!badLrc && !badTtml) continue;
 
       if (badLrc) totalLrc++;
@@ -241,10 +276,18 @@ class LyricsService {
         }
       }
 
-      if (badLrc && !await isBadLrcFile(lrcPath)) {
+      if (badLrc &&
+          !await isBadLrcFile(
+            lrcPath,
+            durationSeconds: song.durationSeconds,
+          )) {
         fixedLrc++;
       }
-      if (badTtml && !await FileService.isBadTtmlFile(song.path)) {
+      if (badTtml &&
+          !await FileService.isBadTtmlFile(
+            song.path,
+            durationSeconds: song.durationSeconds,
+          )) {
         fixedTtml++;
       }
     }

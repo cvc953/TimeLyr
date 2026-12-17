@@ -132,11 +132,25 @@ class FileService {
     return !tsLines.every((line) => line.startsWith('[00:00.00]'));
   }
 
-  static Future<bool> _hasValidTtml(String songPath) async {
+  /// Devuelve false si el timing del TTML claramente no encaja con la duración
+  /// de la canción local (letra de otra versión o de otra canción).
+  static bool isTtmlTimingCompatible(String ttml, int durationSeconds) {
+    if (durationSeconds <= 0) return true;
+    final maxSeconds = KpoeRemoteService.maxTtmlTimestampSeconds(ttml);
+    if (maxSeconds == null || maxSeconds <= 0) return false;
+    return maxSeconds <= durationSeconds + 10;
+  }
+
+  static Future<bool> _hasValidTtml(
+    String songPath,
+    int durationSeconds,
+  ) async {
     final ttmlFile = File(_ttmlPathFor(songPath));
     if (!ttmlFile.existsSync()) return false;
     try {
-      return _isValidTtml(await ttmlFile.readAsString());
+      final contents = await ttmlFile.readAsString();
+      return _isValidTtml(contents) &&
+          isTtmlTimingCompatible(contents, durationSeconds);
     } catch (_) {
       return false;
     }
@@ -144,11 +158,16 @@ class FileService {
 
   /// Devuelve true si existe un TTML para la canción pero está dañado.
   /// Un TTML ausente no se considera dañado.
-  static Future<bool> isBadTtmlFile(String songPath) async {
+  static Future<bool> isBadTtmlFile(
+    String songPath, {
+    int durationSeconds = 0,
+  }) async {
     final ttmlFile = File(_ttmlPathFor(songPath));
     if (!await ttmlFile.exists()) return false;
     try {
-      return !_isValidTtml(await ttmlFile.readAsString());
+      final contents = await ttmlFile.readAsString();
+      return !_isValidTtml(contents) ||
+          !isTtmlTimingCompatible(contents, durationSeconds);
     } catch (_) {
       return true;
     }
@@ -192,7 +211,10 @@ class FileService {
   static Future<bool> saveLrcFromTtml(String songPath, Song song) async {
     try {
       final ttml = await File(_ttmlPathFor(songPath)).readAsString();
-      if (!_isValidTtml(ttml)) return false;
+      if (!_isValidTtml(ttml) ||
+          !isTtmlTimingCompatible(ttml, song.durationSeconds)) {
+        return false;
+      }
       return await _saveTtmlAsLrcFallback(
         songPath,
         song,
@@ -230,7 +252,11 @@ class FileService {
       final existing = File(ttmlPath);
       if (existing.existsSync()) {
         try {
-          if (_isValidTtml(await existing.readAsString())) return true;
+          final existingContent = await existing.readAsString();
+          if (_isValidTtml(existingContent) &&
+              isTtmlTimingCompatible(existingContent, song.durationSeconds)) {
+            return true;
+          }
           // Si no parece válido, continuar y reintentar la descarga (sobrescribir).
         } catch (_) {
           // Si no se puede leer, intentar descargar de nuevo.
@@ -284,7 +310,7 @@ class FileService {
   static Future<bool> saveTTMLForSong(String songPath, Song song) async {
     // Si ya hay un TTML válido, no hacer peticiones de red. Pero si falta el
     // LRC, derivarlo para que el visualizador pueda mostrar la letra.
-    if (await _hasValidTtml(songPath)) {
+    if (await _hasValidTtml(songPath, song.durationSeconds)) {
       await _deriveLrcFromExistingTtmlIfMissing(songPath, song);
       return true;
     }
@@ -300,26 +326,33 @@ class FileService {
 
       if (lrcRedTtml != null && lrcRedTtml.trim().isNotEmpty) {
         final normalized = KpoeRemoteService.normalizeTtml(lrcRedTtml);
-        final saved = await _saveTTMLContent(
-          songPath,
-          song,
-          normalized,
-          requireSpans: false,
-          addSpanSpaces: true,
-          source: 'lrc.red',
-        );
-        if (saved) {
-          try {
-            await _saveLrcFromTtmlIfMissing(
-              songPath,
-              song,
-              normalized,
-              source: 'lrc.red',
-            );
-          } catch (e) {
-            print('lrc.red LRC error: $e');
+        if (!isTtmlTimingCompatible(normalized, song.durationSeconds)) {
+          print(
+            'lrc.red TTML rejected: timing does not match song duration '
+            '(${song.title})',
+          );
+        } else {
+          final saved = await _saveTTMLContent(
+            songPath,
+            song,
+            normalized,
+            requireSpans: false,
+            addSpanSpaces: true,
+            source: 'lrc.red',
+          );
+          if (saved) {
+            try {
+              await _saveLrcFromTtmlIfMissing(
+                songPath,
+                song,
+                normalized,
+                source: 'lrc.red',
+              );
+            } catch (e) {
+              print('lrc.red LRC error: $e');
+            }
+            return true;
           }
-          return true;
         }
       }
     } catch (e) {

@@ -81,6 +81,48 @@ class KpoeRemoteService {
     }
   }
 
+  /// Devuelve el mayor timestamp `begin`/`end` del TTML en segundos, o null si
+  /// no hay ninguno válido.
+  static double? maxTtmlTimestampSeconds(String ttmlContent) {
+    try {
+      final attrRe = RegExp(
+        r'''\b(?:begin|end)\s*=\s*["']([^"']+)["']''',
+        caseSensitive: false,
+      );
+      double? maxSeconds;
+      for (final match in attrRe.allMatches(ttmlContent)) {
+        final seconds = _parseTimestampSeconds(match.group(1) ?? '');
+        if (seconds == null) continue;
+        if (maxSeconds == null || seconds > maxSeconds) {
+          maxSeconds = seconds;
+        }
+      }
+      return maxSeconds;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static double? _parseTimestampSeconds(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    final parts = trimmed.split(':');
+    if (parts.length == 3) {
+      final hours = double.tryParse(parts[0]);
+      final minutes = double.tryParse(parts[1]);
+      final seconds = double.tryParse(parts[2]);
+      if (hours == null || minutes == null || seconds == null) return null;
+      return hours * 3600 + minutes * 60 + seconds;
+    }
+    if (parts.length == 2) {
+      final minutes = double.tryParse(parts[0]);
+      final seconds = double.tryParse(parts[1]);
+      if (minutes == null || seconds == null) return null;
+      return minutes * 60 + seconds;
+    }
+    return double.tryParse(trimmed);
+  }
+
   static String _ttmlInnerToPlainText(String source) {
     var out = source;
     // Los saltos de línea explícitos sí separan texto.
