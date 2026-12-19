@@ -4,6 +4,8 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
+import 'local_isrc_reader.dart';
+
 /// Error de red o de servicio al consultar lrc.red.
 class LrcRedNetworkException implements Exception {
   final String message;
@@ -245,7 +247,7 @@ class LrcRedService {
 
     if (durationSeconds > 0 && track.durationSeconds > 0) {
       final diff = (track.durationSeconds - durationSeconds).abs();
-      if (diff > _durationTolerance(durationSeconds)) return 0;
+      if (diff > durationToleranceSeconds(durationSeconds)) return 0;
     }
 
     var score = _titleScore(normalizedTitle, candidateTitle);
@@ -285,7 +287,7 @@ class LrcRedService {
 
   /// Obtiene los metadatos de una pista por ISRC.
   static Future<LrcRedTrack?> getTrack(String isrc) async {
-    final id = isrc.trim();
+    final id = LocalIsrcReader.normalize(isrc);
     if (id.isEmpty) return null;
 
     final uri = Uri.parse('$baseUrl/s/${Uri.encodeComponent(id)}.json');
@@ -307,7 +309,7 @@ class LrcRedService {
 
   /// Descarga el TTML de una pista por ISRC.
   static Future<String?> fetchTtml(String isrc) async {
-    final id = isrc.trim();
+    final id = LocalIsrcReader.normalize(isrc);
     if (id.isEmpty) return null;
 
     final uri = Uri.parse('$baseUrl/s/${Uri.encodeComponent(id)}.ttml');
@@ -330,7 +332,14 @@ class LrcRedService {
     required String artist,
     String album = '',
     int durationSeconds = 0,
+    String isrc = '',
   }) async {
+    final localIsrc = LocalIsrcReader.normalize(isrc);
+    if (localIsrc.isNotEmpty) {
+      final direct = await fetchTtml(localIsrc);
+      if (direct != null && direct.trim().isNotEmpty) return direct;
+    }
+
     final best = await findBest(
       title: title,
       artist: artist,
@@ -471,7 +480,9 @@ class LrcRedService {
 
   static String _compact(String value) => value.replaceAll(' ', '');
 
-  static double _durationTolerance(int expectedSeconds) {
+  /// Tolerancia en segundos aceptada al comparar la duración de una pista
+  /// remota con la duración local esperada.
+  static double durationToleranceSeconds(int expectedSeconds) {
     final ratio = expectedSeconds * 0.02;
     return ratio > 4 ? ratio : 4;
   }
@@ -491,7 +502,7 @@ class LrcRedService {
     final diff = (candidateSeconds - expectedSeconds).abs();
     if (diff <= 2) return 0.15;
     if (diff <= 5) return 0.10;
-    if (diff <= _durationTolerance(expectedSeconds)) return 0.05;
+    if (diff <= durationToleranceSeconds(expectedSeconds)) return 0.05;
     return 0;
   }
 

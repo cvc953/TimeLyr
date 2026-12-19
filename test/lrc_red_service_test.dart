@@ -270,4 +270,19 @@ void main() {
       expect(score, lessThan(0.7));
     });
   });
+
+  group('LrcRedService.durationToleranceSeconds', () {
+    test('usa al menos 4 segundos y crece al 2% de la duración', () {
+      expect(LrcRedService.durationToleranceSeconds(100), 4);
+      expect(LrcRedService.durationToleranceSeconds(1000), closeTo(20, 0.001));
+    });
+  });
+
+  group('LrcRedService ISRC validation', () {
+    test('rejects invalid ISRC without making network requests', () async {
+      expect(await LrcRedService.getTrack(''), isNull);
+      expect(await LrcRedService.getTrack('not-an-isrc'), isNull);
+      expect(await LrcRedService.fetchTtml('not-an-isrc'), isNull);
+    });
+  });
 }

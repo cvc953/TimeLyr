@@ -109,5 +109,24 @@ void main() {
       expect(lrc, contains('[00:19.76]When you were here before'));
       expect(lrc, contains("[00:29.86]You're just like an angel"));
     });
+
+    test('convertKpoeJsonToTtml con letras JSON envuelve el texto en span', () {
+      final ttml = KpoeRemoteService.convertKpoeJsonToTtml('''{
+  "lyrics": [
+    {"time": 1000, "duration": 2000, "text": "Hola"},
+    {"time": 3000, "duration": 2000, "text": "Mundo"}
+  ]
+}''');
+
+      expect(KpoeRemoteService.hasParagraphWithoutAnySpan(ttml), isFalse);
+      final paragraphs = RegExp(
+        r'<p\b[^>]*>([\s\S]*?)</p>',
+        dotAll: true,
+      ).allMatches(ttml).toList();
+      expect(paragraphs, isNotEmpty);
+      for (final match in paragraphs) {
+        expect(match.group(1), contains('<span>'));
+      }
+    });
   });
 }
