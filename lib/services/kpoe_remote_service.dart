@@ -103,6 +103,24 @@ class KpoeRemoteService {
     }
   }
 
+  /// Duración declarada en `<body ... dur="...">` del TTML en segundos, o null
+  /// si falta o no es válida/positiva.
+  static double? ttmlDeclaredDurationSeconds(String ttmlContent) {
+    try {
+      final bodyRe = RegExp(
+        r'''<body\b[^>]*\bdur\s*=\s*["']([^"']+)["']''',
+        caseSensitive: false,
+      );
+      final match = bodyRe.firstMatch(ttmlContent);
+      if (match == null) return null;
+      final seconds = _parseTimestampSeconds(match.group(1) ?? '');
+      if (seconds == null || seconds <= 0) return null;
+      return seconds;
+    } catch (_) {
+      return null;
+    }
+  }
+
   static double? _parseTimestampSeconds(String raw) {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) return null;
@@ -343,7 +361,11 @@ class KpoeRemoteService {
 
       final begin = msToTimestamp(num.parse(ms.toString()));
       final end = msToTimestamp(num.parse(((ms ?? 0) + (dur ?? 0)).toString()));
-      sb.writeln('      <p begin="$begin" end="$end">${esc(text ?? '')}</p>');
+      final rawText = (text ?? '').toString();
+      final renderedText = rawText.isEmpty
+          ? ''
+          : '<span>${esc(rawText)}</span>';
+      sb.writeln('      <p begin="$begin" end="$end">$renderedText</p>');
     }
 
     sb.writeln('    </div>');
@@ -561,8 +583,12 @@ class KpoeRemoteService {
           : (cur['time'] as int) + 3000;
       final begin = msToTimestamp(cur['time']);
       final end = msToTimestamp(nextTime);
+      final rawText = (cur['text'] ?? '').toString();
+      final renderedText = rawText.isEmpty
+          ? ''
+          : '<span>${esc(rawText)}</span>';
       sb.writeln(
-        '      <p begin="${begin}" end="${end}">${esc(cur['text'] ?? '')}</p>',
+        '      <p begin="${begin}" end="${end}">$renderedText</p>',
       );
     }
 

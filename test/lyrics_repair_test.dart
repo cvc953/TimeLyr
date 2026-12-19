@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:timelyr/models/lyric_result.dart';
 import 'package:timelyr/models/song.dart';
 import 'package:timelyr/services/file_service.dart';
 import 'package:timelyr/services/lyrics_service.dart';
@@ -86,37 +87,53 @@ void main() {
       expect(await LyricsService.isBadLrcFile(lrcPath), isFalse);
     });
 
-    test('saveLrcFromTtml sobrescribe un LRC dañado', () async {
-      await File(lrcPath).writeAsString('[00:00.00]Mala\n');
-      await File(ttmlPath).writeAsString(validTtml);
+    test('saveLRC siempre escribe la fuente LRCLib.net', () async {
+      await FileService.saveLRC(song.path, '[00:01.00]Hola', song);
 
-      final repaired = await FileService.saveLrcFromTtml(song.path, song);
-
-      expect(repaired, isTrue);
       final content = await File(lrcPath).readAsString();
-      expect(content, contains('[00:01.00]Hola mundo'));
-      expect(content, isNot(contains('[00:00.00]Mala')));
-      expect(await LyricsService.isBadLrcFile(lrcPath), isFalse);
+      expect(content, contains('[source:LRCLib.net]'));
+      expect(content, isNot(contains('[source:Lyrics+]')));
     });
 
-    test('fixBadLyricsFiles repara un LRC dañado usando el TTML local', () async {
-      await File(lrcPath).writeAsString(
-        '[00:00.00]Primera\n[00:00.00]Segunda\n',
-      );
+    test('saveTTMLForSong con TTML local válido no crea un LRC', () async {
       await File(ttmlPath).writeAsString(validTtml);
-      var progressCalls = 0;
 
-      final result = await LyricsService.fixBadLyricsFiles(
-        [song],
-        onProgress: (_, _, _) => progressCalls++,
+      final saved = await FileService.saveTTMLForSong(song.path, song);
+
+      expect(saved, isTrue);
+      expect(await File(lrcPath).exists(), isFalse);
+    });
+
+    test('saveTTMLForSong no sobrescribe un LRC manual existente', () async {
+      await File(ttmlPath).writeAsString(validTtml);
+      const manualLrc = '[00:05.00]Letra manual\n[source:Manual]\n';
+      await File(lrcPath).writeAsString(manualLrc);
+
+      final saved = await FileService.saveTTMLForSong(song.path, song);
+
+      expect(saved, isTrue);
+      expect(await File(lrcPath).readAsString(), manualLrc);
+    });
+
+    test('saveManualResult conserva la letra elegida y fuente LRCLib.net', () async {
+      await File(ttmlPath).writeAsString(validTtml);
+      final result = LyricResult(
+        id: 1,
+        plainLyrics: 'Letra elegida',
+        syncedLyrics: '[00:05.00]Letra elegida',
+        title: song.title,
+        artist: song.artist,
+        album: song.album,
+        durationSeconds: 120,
+        isInstrumental: false,
       );
 
-      expect(result.totalLrc, 1);
-      expect(result.fixedLrc, 1);
-      expect(result.totalTtml, 0);
-      expect(result.fixedTtml, 0);
-      expect(progressCalls, 1);
-      expect(await LyricsService.isBadLrcFile(lrcPath), isFalse);
+      final saved = await LyricsService.saveManualResult(song, result);
+
+      expect(saved, isTrue);
+      final content = await File(lrcPath).readAsString();
+      expect(content, contains('[00:05.00]Letra elegida'));
+      expect(content, contains('[source:LRCLib.net]'));
     });
   });
 }

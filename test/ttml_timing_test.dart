@@ -95,13 +95,92 @@ void main() {
       );
     });
 
-    test('saveLrcFromTtml no regenera LRC desde un TTML con timing inválido', () async {
-      await File(ttmlPath).writeAsString(longTtml);
-      final lrcPath = '${tempDir.path}/track.lrc';
-      await File(lrcPath).writeAsString('[00:00.00]Mala\n');
+    test('ttmlDeclaredDurationSeconds interpreta dur de body', () {
+      expect(
+        KpoeRemoteService.ttmlDeclaredDurationSeconds(
+          '<tt><body dur="3:00.710"><div><p begin="00:01.00"><span>x</span></p></div></body></tt>',
+        ),
+        closeTo(180.71, 0.001),
+      );
+      expect(
+        KpoeRemoteService.ttmlDeclaredDurationSeconds(
+          "<tt><body DUR='00:03:00.710'><div></div></body></tt>",
+        ),
+        closeTo(180.71, 0.001),
+      );
+      expect(
+        KpoeRemoteService.ttmlDeclaredDurationSeconds(
+          '<tt><body></body></tt>',
+        ),
+        isNull,
+      );
+      expect(
+        KpoeRemoteService.ttmlDeclaredDurationSeconds(
+          '<tt><body dur="0:00"></body></tt>',
+        ),
+        isNull,
+      );
+    });
 
-      expect(await FileService.saveLrcFromTtml(song.path, song), isFalse);
-      expect(await File(lrcPath).readAsString(), '[00:00.00]Mala\n');
+    test('isTtmlTimingCompatible rechaza duración declarada que no coincide', () {
+      String ttmlWithDeclaredDuration(String dur) => '''
+<?xml version="1.0" encoding="utf-8"?>
+<tt xmlns="http://www.w3.org/ns/ttml">
+  <body dur="$dur">
+    <div>
+      <p begin="00:01.00" end="00:04.00"><span>Hola</span></p>
+    </div>
+  </body>
+</tt>
+''';
+
+      final tooLongDeclared = ttmlWithDeclaredDuration('03:00.00');
+      final tooShortDeclared = ttmlWithDeclaredDuration('01:00.00');
+      final matchingDeclared = ttmlWithDeclaredDuration('02:00.00');
+
+      expect(FileService.isTtmlTimingCompatible(tooLongDeclared, 120), isFalse);
+      expect(FileService.isTtmlTimingCompatible(tooShortDeclared, 120), isFalse);
+      expect(FileService.isTtmlTimingCompatible(matchingDeclared, 120), isTrue);
+    });
+
+    test('isBadTtmlFile marca como dañado un TTML con duración declarada errónea', () async {
+      await File(ttmlPath).writeAsString('''
+<?xml version="1.0" encoding="utf-8"?>
+<tt xmlns="http://www.w3.org/ns/ttml">
+  <body dur="03:00.00">
+    <div>
+      <p begin="00:01.00" end="00:04.00"><span>Hola</span></p>
+    </div>
+  </body>
+</tt>
+''');
+
+      expect(
+        await FileService.isBadTtmlFile(
+          song.path,
+          durationSeconds: song.durationSeconds,
+        ),
+        isTrue,
+      );
+
+      await File(ttmlPath).writeAsString('''
+<?xml version="1.0" encoding="utf-8"?>
+<tt xmlns="http://www.w3.org/ns/ttml">
+  <body dur="02:00.00">
+    <div>
+      <p begin="00:01.00" end="00:04.00"><span>Hola</span></p>
+    </div>
+  </body>
+</tt>
+''');
+
+      expect(
+        await FileService.isBadTtmlFile(
+          song.path,
+          durationSeconds: song.durationSeconds,
+        ),
+        isFalse,
+      );
     });
   });
 }

@@ -6,6 +6,7 @@ import 'package:timelyr/utils/artwork_cache.dart';
 import '../models/song.dart';
 import '../services/lyrics_service.dart';
 import '../services/file_service.dart';
+import '../services/kpoe_remote_service.dart';
 import 'dart:typed_data';
 import 'package:path/path.dart' as p;
 
@@ -46,6 +47,26 @@ class _LyricsViewerState extends State<LyricsViewer> {
 
       setState(() => loading = false);
       return;
+    }
+
+    // Si no existe LRC, comprobar si hay un TTML local compatible y mostrarlo
+    // convertido en memoria sin escribir un .lrc.
+    final ttmlFile = File("${file.parent.path}/$filename.ttml");
+    if (ttmlFile.existsSync()) {
+      try {
+        final ttml = await ttmlFile.readAsString();
+        if (FileService.isTtmlTimingCompatible(
+          ttml,
+          widget.song.durationSeconds,
+        )) {
+          final lrc = KpoeRemoteService.convertTtmlToLrc(ttml);
+          if (lrc.trim().isNotEmpty) {
+            lyrics = lrc;
+            setState(() => loading = false);
+            return;
+          }
+        }
+      } catch (_) {}
     }
 
     // Si no existe → intentar descargar

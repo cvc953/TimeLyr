@@ -245,7 +245,7 @@ class LrcRedService {
 
     if (durationSeconds > 0 && track.durationSeconds > 0) {
       final diff = (track.durationSeconds - durationSeconds).abs();
-      if (diff > _durationTolerance(durationSeconds)) return 0;
+      if (diff > durationToleranceSeconds(durationSeconds)) return 0;
     }
 
     var score = _titleScore(normalizedTitle, candidateTitle);
@@ -471,7 +471,9 @@ class LrcRedService {
 
   static String _compact(String value) => value.replaceAll(' ', '');
 
-  static double _durationTolerance(int expectedSeconds) {
+  /// Tolerancia en segundos aceptada al comparar la duración de una pista
+  /// remota con la duración local esperada.
+  static double durationToleranceSeconds(int expectedSeconds) {
     final ratio = expectedSeconds * 0.02;
     return ratio > 4 ? ratio : 4;
   }
@@ -491,7 +493,7 @@ class LrcRedService {
     final diff = (candidateSeconds - expectedSeconds).abs();
     if (diff <= 2) return 0.15;
     if (diff <= 5) return 0.10;
-    if (diff <= _durationTolerance(expectedSeconds)) return 0.05;
+    if (diff <= durationToleranceSeconds(expectedSeconds)) return 0.05;
     return 0;
   }
 

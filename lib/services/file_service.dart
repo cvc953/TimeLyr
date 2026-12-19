@@ -136,9 +136,15 @@ class FileService {
   /// de la canción local (letra de otra versión o de otra canción).
   static bool isTtmlTimingCompatible(String ttml, int durationSeconds) {
     if (durationSeconds <= 0) return true;
+    final tolerance = LrcRedService.durationToleranceSeconds(durationSeconds);
+    final declared = KpoeRemoteService.ttmlDeclaredDurationSeconds(ttml);
+    if (declared != null &&
+        (declared - durationSeconds).abs() > tolerance + 1) {
+      return false;
+    }
     final maxSeconds = KpoeRemoteService.maxTtmlTimestampSeconds(ttml);
     if (maxSeconds == null || maxSeconds <= 0) return false;
-    return maxSeconds <= durationSeconds + 10;
+    return maxSeconds <= durationSeconds + tolerance;
   }
 
   static Future<bool> _hasValidTtml(
@@ -176,64 +182,12 @@ class FileService {
   static Future<void> saveLRC(
     String songPath,
     String lyrics,
-    Song song, {
-    String source = 'LRCLib.net',
-  }) async {
+    Song song,
+  ) async {
     final lrcFile = File(_lrcPathFor(songPath));
     await lrcFile.writeAsString(
-      '$lyrics\n[ar:${song.artist.toString()}]\n[al:${song.album.toString()}]\n[ti:${song.title.toString()}]\n\n[by:TimeLyr]\n[source:$source]',
+      '$lyrics\n[ar:${song.artist.toString()}]\n[al:${song.album.toString()}]\n[ti:${song.title.toString()}]\n\n[by:TimeLyr]\n[source:LRCLib.net]',
     );
-  }
-
-  static Future<bool> _saveTtmlAsLrcFallback(
-    String songPath,
-    Song song,
-    String ttmlContent, {
-    String source = 'Lyrics+',
-  }) async {
-    final lrcLyrics = KpoeRemoteService.convertTtmlToLrc(ttmlContent);
-    if (lrcLyrics.trim().isEmpty) return false;
-
-    // No guardar si todos los timestamps son 00:00.00 (fuente sin timing real)
-    final tsRe = RegExp(r'^\[(\d{2}:\d{2}\.\d{2})\]');
-    final tsLines =
-        lrcLyrics.split('\n').where((l) => tsRe.hasMatch(l)).toList();
-    if (tsLines.isNotEmpty && tsLines.every((l) => l.startsWith('[00:00.00]'))) {
-      return false;
-    }
-
-    await saveLRC(songPath, lrcLyrics, song, source: source);
-    return true;
-  }
-
-  /// Regenera y sobrescribe el LRC usando el TTML local de la canción.
-  /// Devuelve false si el TTML falta, está dañado o no tiene timing real.
-  static Future<bool> saveLrcFromTtml(String songPath, Song song) async {
-    try {
-      final ttml = await File(_ttmlPathFor(songPath)).readAsString();
-      if (!_isValidTtml(ttml) ||
-          !isTtmlTimingCompatible(ttml, song.durationSeconds)) {
-        return false;
-      }
-      return await _saveTtmlAsLrcFallback(
-        songPath,
-        song,
-        ttml,
-        source: 'TTML',
-      );
-    } catch (_) {
-      return false;
-    }
-  }
-
-  static Future<void> _saveLrcFromTtmlIfMissing(
-    String songPath,
-    Song song,
-    String ttml, {
-    required String source,
-  }) async {
-    if (File(_lrcPathFor(songPath)).existsSync()) return;
-    await _saveTtmlAsLrcFallback(songPath, song, ttml, source: source);
   }
 
   static Future<bool> _saveTTMLContent(
@@ -242,7 +196,6 @@ class FileService {
     String ttmlContent, {
     bool requireSpans = true,
     bool addSpanSpaces = true,
-    String source = 'Lyrics+',
   }) async {
     try {
       final ttmlPath = _ttmlPathFor(songPath);
@@ -264,15 +217,8 @@ class FileService {
       }
 
       // No guardar como TTML si algún <p> no tiene <span> ni </span>.
-      // En ese caso, hacer fallback a LRC para no perder la letra.
       if (requireSpans &&
           KpoeRemoteService.hasParagraphWithoutAnySpan(ttmlContent)) {
-        await _saveTtmlAsLrcFallback(
-          songPath,
-          song,
-          ttmlContent,
-          source: source,
-        );
         return false;
       }
 
@@ -290,28 +236,9 @@ class FileService {
     }
   }
 
-  static Future<void> _deriveLrcFromExistingTtmlIfMissing(
-    String songPath,
-    Song song,
-  ) async {
-    try {
-      final existing = await File(_ttmlPathFor(songPath)).readAsString();
-      await _saveLrcFromTtmlIfMissing(
-        songPath,
-        song,
-        existing,
-        source: 'TTML',
-      );
-    } catch (e) {
-      print('TTML LRC error: $e');
-    }
-  }
-
   static Future<bool> saveTTMLForSong(String songPath, Song song) async {
-    // Si ya hay un TTML válido, no hacer peticiones de red. Pero si falta el
-    // LRC, derivarlo para que el visualizador pueda mostrar la letra.
+    // Si ya hay un TTML válido, no hacer peticiones de red.
     if (await _hasValidTtml(songPath, song.durationSeconds)) {
-      await _deriveLrcFromExistingTtmlIfMissing(songPath, song);
       return true;
     }
 
@@ -338,19 +265,8 @@ class FileService {
             normalized,
             requireSpans: false,
             addSpanSpaces: true,
-            source: 'lrc.red',
           );
           if (saved) {
-            try {
-              await _saveLrcFromTtmlIfMissing(
-                songPath,
-                song,
-                normalized,
-                source: 'lrc.red',
-              );
-            } catch (e) {
-              print('lrc.red LRC error: $e');
-            }
             return true;
           }
         }
@@ -379,20 +295,15 @@ class FileService {
       artist: song.artist,
     );
 
-    final saved = await _saveTTMLContent(songPath, song, converted);
-    if (saved) {
-      try {
-        await _saveLrcFromTtmlIfMissing(
-          songPath,
-          song,
-          converted,
-          source: 'Lyrics+',
-        );
-      } catch (e) {
-        print('Lyrics+ LRC error: $e');
-      }
+    if (!isTtmlTimingCompatible(converted, song.durationSeconds)) {
+      print(
+        'Lyrics+ TTML rejected: timing does not match song duration '
+        '(${song.title})',
+      );
+      return false;
     }
-    return saved;
+
+    return _saveTTMLContent(songPath, song, converted);
   }
 
   static Future<Uint8List?> loadArtwork(String path) async {

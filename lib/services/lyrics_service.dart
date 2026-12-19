@@ -120,29 +120,19 @@ class LyricsService {
     final fetchResult = await fetchLyricsResult(song);
     final lyrics = fetchResult.lyrics;
 
-    // Si LRCLib no encontró (no es error de red), hacer fallback a Kpoe
+    // Si LRCLib no encontró (no es error de red), hacer fallback a TTML.
     if (lyrics == null && fetchResult.failure != LyricsFetchFailure.network) {
       final ttmlSaved = await FileService.saveTTMLForSong(song.path, song);
       final file = File(song.path);
       final lrcFile = File(
         "${file.parent.path}/${p.basenameWithoutExtension(file.path)}.lrc",
       );
-      if (ttmlSaved) {
-        if (!await lrcFile.exists() ||
-            await isBadLrcFile(
-              lrcFile.path,
-              durationSeconds: song.durationSeconds,
-            )) {
-          await FileService.saveLrcFromTtml(song.path, song);
-        }
-        return LyricsSaveResult.success();
-      }
-      // También pudo haber salvado LRC como fallback del TTML
-      if (await lrcFile.exists() &&
-          !await isBadLrcFile(
-            lrcFile.path,
-            durationSeconds: song.durationSeconds,
-          )) {
+      if (ttmlSaved ||
+          (await lrcFile.exists() &&
+              !await isBadLrcFile(
+                lrcFile.path,
+                durationSeconds: song.durationSeconds,
+              ))) {
         return LyricsSaveResult.success();
       }
     }
@@ -270,10 +260,7 @@ class LyricsService {
       }
 
       if (badLrc) {
-        var repaired = await FileService.saveLrcFromTtml(song.path, song);
-        if (!repaired) {
-          repaired = await _redownloadLrcPreservingOnFailure(song, lrcPath);
-        }
+        await _redownloadLrcPreservingOnFailure(song, lrcPath);
       }
 
       if (badLrc &&
@@ -324,13 +311,8 @@ class LyricsService {
         return true;
       }
       //obtener la ruta del archivo de la cancion
-      final lrcPath = "${file.parent.path}/$filename.lrc";
-
       //guardar las letras en el archivo .lrc
-      final lrcFile = File(lrcPath);
-      await lrcFile.writeAsString(
-        '$lyrics\n[ar:${song.artist.toString()}]\n[al:${song.album.toString()}]\n[ti:${song.title.toString()}]\n\n[by:TimeLyr]\n[source:LRCLib.net]',
-      );
+      await FileService.saveLRC(song.path, lyrics, song);
       // También intentar obtener y guardar el TTML desde Lyrics+
       try {
         await FileService.saveTTMLForSong(song.path, song);

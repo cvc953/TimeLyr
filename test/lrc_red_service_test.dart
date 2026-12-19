@@ -270,4 +270,11 @@ void main() {
       expect(score, lessThan(0.7));
     });
   });
+
+  group('LrcRedService.durationToleranceSeconds', () {
+    test('usa al menos 4 segundos y crece al 2% de la duración', () {
+      expect(LrcRedService.durationToleranceSeconds(100), 4);
+      expect(LrcRedService.durationToleranceSeconds(1000), closeTo(20, 0.001));
+    });
+  });
 }
