@@ -277,4 +277,12 @@ void main() {
       expect(LrcRedService.durationToleranceSeconds(1000), closeTo(20, 0.001));
     });
   });
+
+  group('LrcRedService ISRC validation', () {
+    test('rejects invalid ISRC without making network requests', () async {
+      expect(await LrcRedService.getTrack(''), isNull);
+      expect(await LrcRedService.getTrack('not-an-isrc'), isNull);
+      expect(await LrcRedService.fetchTtml('not-an-isrc'), isNull);
+    });
+  });
 }

@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'dart:async';
 import 'package:path/path.dart' as p;
 import 'package:timelyr/services/kpoe_remote_service.dart';
+import 'package:timelyr/services/local_isrc_reader.dart';
 import 'package:timelyr/services/lrc_red_service.dart';
 
 class FileService {
@@ -242,6 +243,9 @@ class FileService {
       return true;
     }
 
+    // Resolve an embedded ISRC once (cached) to fetch directly when available.
+    final localIsrc = await LocalIsrcReader.read(songPath);
+
     // lrc.red es la fuente preferida de TTML.
     try {
       final lrcRedTtml = await LrcRedService.fetchTtmlForSong(
@@ -249,6 +253,7 @@ class FileService {
         artist: song.artist,
         album: song.album,
         durationSeconds: song.durationSeconds,
+        isrc: localIsrc,
       );
 
       if (lrcRedTtml != null && lrcRedTtml.trim().isNotEmpty) {
