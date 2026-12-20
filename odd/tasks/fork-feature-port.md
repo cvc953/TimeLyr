@@ -61,15 +61,15 @@ handling, Spanish UI copy, separate LRC/TTML indicators, and existing tests.
 
 ### P2 — Library UX and metadata
 
-- [ ] T2.1 Add `genre` and `year` to `Song`, `FileService` scan, and Android
+- [x] T2.1 Add `genre` and `year` to `Song`, `FileService` scan, and Android
   `MetadataReaderPlugin.kt` (API 30+ genre column, older Genres table).
-- [ ] T2.2 Port A-Z `AlphabetScroller`, letter buckets, fixed row extent,
+- [x] T2.2 Port A-Z `AlphabetScroller`, letter buckets, fixed row extent,
   refresh button, and advanced album/artist/genre/year filter sheet using
   Spanish labels; adapt to local list layout.
-- [ ] T2.3 Port lyric status semantics and status-tag hide toggle while
+- [x] T2.3 Port lyric status semantics and status-tag hide toggle while
   keeping local separate LRC/TTML download indicators and local download
   flows/notifications/permission handling.
-- [ ] T2.4 Search blob includes genre/year; filter state and refresh work
+- [x] T2.4 Search blob includes genre/year; filter state and refresh work
   with local library updates.
 
 ### P3 — More screen, backup, miss cache
@@ -151,3 +151,9 @@ handling, Spanish UI copy, separate LRC/TTML indicators, and existing tests.
 - P1 implemented in commit `ed0f36a`. Focused `test/lyrics_utils_test.dart`
   passed (+8); full suite +64 -3 with the 3 known pre-existing failures;
   analyze on touched files had no errors/warnings; `git diff --check` clean.
+
+- P2 implemented in commit `129a27e`. Library status chip was moved inside the
+  title column as a compact FittedBox pill to fit the fixed 105px row beside
+  the local LRC/TTML indicators; A-Z scroller, refresh, advanced filters, and
+  genre/year metadata are in place. Focused tests +12; full suite +68 -3
+  (known pre-existing failures); analyze no errors/warnings; diff check clean.
