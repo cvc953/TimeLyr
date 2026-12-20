@@ -81,7 +81,9 @@ LRCLib has synced lyrics for some of these songs (for example
 - Created 2026-12-20 after device log and host inspection showed lrc.red/KPoE
   return `sync: none` / all-zero timing TTML for the failing songs.
 - T1-T4 implemented by one delegated writer; parent inspected diff and re-ran
-  focused tests.
+  focused tests. Checked in commit `a76e045`.
+- RDD assessment on `6f6462b..a76e045`: `risk: medium`, `changed_lines: 397`,
+  `review_due: false`, `review_due_reason: under_budget`.
 - Verification:
   - Focused tests (`ttml_timing`, `lyrics_repair_progress`,
     `lyrics_repair_untimed_fallback`, `lyrics_repair`): 21 passed (parent
