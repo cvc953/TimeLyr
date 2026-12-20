@@ -86,7 +86,7 @@ reasons, and drop dead KPoE mirrors.
   errors and timing rejections on valid matches; 3 LRC + 262 TTML found, 0
   repaired.
 - T1-T4 implemented in one delegated writer pass; parent reviewed diff and
-  re-ran focused tests.
+  re-ran focused tests. Checked in commit `4fa23f2`.
 - Verification:
   - Focused tests (`ttml_timing`, `lyrics_repair_progress`, `lyrics_repair`,
     `lrc_red_service`, `local_isrc_reader`): 44 passed (parent re-run).
