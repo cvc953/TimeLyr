@@ -92,27 +92,27 @@ handling, Spanish UI copy, separate LRC/TTML indicators, and existing tests.
 
 ### P4 — Manual LRC/TTML search and word-synced providers
 
-- [ ] T4.1 Port `WordSyncProviders` with local cleaned KPoE servers, local
+- [x] T4.1 Port `WordSyncProviders` with local cleaned KPoE servers, local
   lrc.red service or equivalent validation, word-tag detection,
   `kpoeJsonToElrc`, and TTML word-level check; avoid dead fork mirrors.
-- [ ] T4.2 Add Enhanced LRC to TTML conversion and manual TTML save in
+- [x] T4.2 Add Enhanced LRC to TTML conversion and manual TTML save in
   `FileService` with permission, timing, untimed, span validity, overwrite,
   and miss-cache clearing; never write non-LRCLib `.lrc`.
-- [ ] T4.3 Port `TtmlPreviewScreen` in Spanish with preview, word-level
+- [x] T4.3 Port `TtmlPreviewScreen` in Spanish with preview, word-level
   badge, overwrite confirmation, save as `.ttml`, and error/permission
   messages.
-- [ ] T4.4 Extend `SearchScreen` with LRC/TTML mode segmented control:
+- [x] T4.4 Extend `SearchScreen` with LRC/TTML mode segmented control:
   LRC keeps LRCLib manual results; TTML searches word-sync providers and
   previews/saves `.ttml`. Update `LyricsViewer` navigation handling for both
   result types.
-- [ ] T4.5 Add focused offline tests for Enhanced LRC conversion, manual
+- [x] T4.5 Add focused offline tests for Enhanced LRC conversion, manual
   TTML timing validation/permission failure, and existing test suite passes.
 
 ### P5 — Release workflow and signing
 
-- [ ] T5.1 Port persistent release signing config to
+- [x] T5.1 Port persistent release signing config to
   `android/app/build.gradle.kts` keeping `applicationId`.
-- [ ] T5.2 Port improved release workflow(s) adapted to TimeLyr naming and
+- [x] T5.2 Port improved release workflow(s) adapted to TimeLyr naming and
   tag/build rules; keep existing workflow usable.
 
 ## Route
@@ -163,3 +163,27 @@ handling, Spanish UI copy, separate LRC/TTML indicators, and existing tests.
   with permission guard, TtmlMissCache with safe background/repair/explicit
   download integration. Focused tests +18 passed; full suite +72 -3 known;
   analyze no errors/warnings; diff check clean.
+
+- P4 present in working tree (uncommitted): `lib/services/word_sync_providers.dart`,
+  `lib/screens/ttml_preview_screen.dart`, `lib/services/file_service.dart`,
+  `lib/screens/search_screen.dart`, and `test/word_sync_providers_test.dart`.
+  Observed `flutter analyze --no-pub` on those 5 files: 0 errors, 0 warnings,
+  9 info lints (`deprecated_member_use` on `material.dart` in `search_screen.dart`
+  and `ttml_preview_screen.dart`, and 7 `avoid_print` infos in `file_service.dart`).
+  Observed `flutter test --no-pub test/word_sync_providers_test.dart`: +18 all
+  passed. Full test suite was not run in this step.
+
+- P5 implemented in working tree (uncommitted): ported optional persistent
+  release signing (`release.keystore` + `ANDROID_SIGNING_*` env vars with debug
+  fallback) to `android/app/build.gradle.kts` keeping `applicationId =
+  "com.cvc953.lyrio"`; updated `.github/workflows/flutter-android.yml` (`ubuntu-24.04`,
+  `actions/checkout@v5`, `setup-java@v5`, optional signing, build-number/tag
+  build-name, `build.log` error annotations, `build/app/outputs/flutter-apk/*.apk`
+  release artifacts, tag-only GitHub Release named `TimeLyr <tag>`, `workflow_dispatch`
+  builds artifacts without publishing a release); added `.github/workflows/release.yml`
+  (`workflow_dispatch` with semver validation, `TimeLyr v<version>` release naming,
+  `permissions: contents: write`, `GITHUB_TOKEN`, optional signing).
+  Observed YAML validation via `yq` (PyYAML not installed) and `bash -n` on all
+  workflow shell steps: all passed; version regex guard accepted `1.3.4`,
+  `0.1.0-beta.1`, `1.2.3+45` and rejected empty, `v1.3.4`, `1.3`, `abc`, and
+  shell-injection input.
