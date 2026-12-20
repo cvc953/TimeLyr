@@ -29,12 +29,14 @@ void main() {
         int durationSeconds = 0,
       }) async => badTtml.contains(path);
 
-      Future<void> repairLrc(Song song, String lrcPath) async {
+      Future<String?> repairLrc(Song song, String lrcPath) async {
         badLrc.remove(lrcPath);
+        return null;
       }
 
-      Future<void> repairTtml(Song song) async {
+      Future<String?> repairTtml(Song song) async {
         badTtml.remove(song.path);
+        return null;
       }
 
       final events = <LyricsRepairProgress>[];
@@ -89,6 +91,8 @@ void main() {
       expect(last.foundTtml, 1);
       expect(last.fixedLrc, 1);
       expect(last.fixedTtml, 1);
+      expect(last.failed, 0);
+      expect(last.lastFailure, isNull);
       expect(last.currentSong, isEmpty);
 
       expect(result.totalLrc, 1);
@@ -106,8 +110,8 @@ void main() {
         onProgress: events.add,
         checkBadLrc: (path, {int durationSeconds = 0}) async => false,
         checkBadTtml: (path, {int durationSeconds = 0}) async => false,
-        repairLrc: (song, lrcPath) async {},
-        repairTtml: (song) async {},
+        repairLrc: (song, lrcPath) async => null,
+        repairTtml: (song) async => null,
       );
 
       final scan = events.firstWhere((e) => e.currentSong == healthy.title);
@@ -122,12 +126,80 @@ void main() {
       expect(last.totalSongs, 1);
       expect(last.found, 0);
       expect(last.fixed, 0);
+      expect(last.failed, 0);
       expect(last.currentSong, isEmpty);
 
       expect(result.totalLrc, 0);
       expect(result.totalTtml, 0);
       expect(result.fixedLrc, 0);
       expect(result.fixedTtml, 0);
+    });
+
+    test('counts failed repairs and exposes the last failure reason', () async {
+      final failedTtmlSong = _song('failed_ttml');
+      final failedLrcSong = _song('failed_lrc');
+      final lrcPath = '/music/failed_lrc.lrc';
+
+      final events = <LyricsRepairProgress>[];
+
+      final result = await LyricsService.fixBadLyricsFiles(
+        [failedTtmlSong, failedLrcSong],
+        onProgress: events.add,
+        checkBadLrc: (path, {int durationSeconds = 0}) async =>
+            path == lrcPath,
+        checkBadTtml: (path, {int durationSeconds = 0}) async =>
+            path == failedTtmlSong.path,
+        repairLrc: (song, path) async =>
+            'Sin permiso para escribir. Activá "Acceso a todos los archivos".',
+        repairTtml: (song) async =>
+            'El TTML encontrado no coincide con la duración de la canción.',
+      );
+
+      final ttmlFailure = events.firstWhere(
+        (e) =>
+            e.failedTtml == 1 &&
+            e.failedLrc == 0 &&
+            e.currentSong == failedTtmlSong.title,
+      );
+      expect(ttmlFailure.failed, 1);
+      expect(ttmlFailure.fixedTtml, 0);
+      expect(ttmlFailure.foundTtml, 1);
+      expect(ttmlFailure.lastFailure, contains(failedTtmlSong.title));
+      expect(
+        ttmlFailure.lastFailure,
+        contains(
+          'El TTML encontrado no coincide con la duración de la canción.',
+        ),
+      );
+
+      final lrcFailure = events.firstWhere(
+        (e) =>
+            e.failedLrc == 1 &&
+            e.failedTtml == 1 &&
+            e.currentSong == failedLrcSong.title,
+      );
+      expect(lrcFailure.failed, 2);
+      expect(lrcFailure.fixedLrc, 0);
+      expect(lrcFailure.foundLrc, 1);
+      expect(lrcFailure.lastFailure, contains(failedLrcSong.title));
+      expect(
+        lrcFailure.lastFailure,
+        contains('Sin permiso para escribir'),
+      );
+
+      final last = events.last;
+      expect(last.finished, isTrue);
+      expect(last.failed, 2);
+      expect(last.failedLrc, 1);
+      expect(last.failedTtml, 1);
+      expect(last.fixed, 0);
+      expect(last.lastFailure, contains(failedLrcSong.title));
+      expect(last.currentSong, isEmpty);
+
+      expect(result.fixedLrc, 0);
+      expect(result.fixedTtml, 0);
+      expect(result.totalLrc, 1);
+      expect(result.totalTtml, 1);
     });
   });
 }

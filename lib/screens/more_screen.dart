@@ -8,6 +8,7 @@ import 'package:timelyr/widgets/scan_music.dart';
 import 'package:timelyr/widgets/select_directory.dart';
 import '../services/notifications_settings.dart';
 import '../utils/app_storage.dart';
+import '../utils/permissions.dart';
 
 class MoreScreen extends StatefulWidget {
   const MoreScreen({super.key});
@@ -37,11 +38,60 @@ class _MoreScreenState extends State<MoreScreen> {
     setState(() {});
   }
 
-  void _fixBadLyrics(BuildContext context) {
+  Future<void> _fixBadLyrics(BuildContext context) async {
     final manager = LyricsRepairManager.instance;
     if (!manager.isRunning) {
+      if (!await AppPermissions.hasStorageWriteAccess()) {
+        if (!context.mounted) return;
+        final openSettings = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            backgroundColor: const Color(0xFF0D1B2A),
+            title: const Text(
+              'Permiso necesario',
+              style: TextStyle(color: Colors.white),
+            ),
+            content: const Text(
+              'Para reparar las letras, TimeLyr necesita "Acceso a todos los archivos" en los ajustes del sistema.',
+              style: TextStyle(color: Colors.white70),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text(
+                  'Cancelar',
+                  style: TextStyle(color: Colors.white),
+                ),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: const Text(
+                  'Abrir ajustes',
+                  style: TextStyle(color: Colors.white),
+                ),
+              ),
+            ],
+          ),
+        );
+        if (openSettings == true) {
+          await AppPermissions.requestStorageWriteAccess();
+        }
+        if (!await AppPermissions.hasStorageWriteAccess()) {
+          if (!context.mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Sin "Acceso a todos los archivos" no se pueden reparar las letras.',
+              ),
+            ),
+          );
+          return;
+        }
+      }
+      if (!context.mounted) return;
       unawaited(manager.start(FileService.librarySongs));
     }
+    if (!context.mounted) return;
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -53,15 +103,19 @@ class _MoreScreenState extends State<MoreScreen> {
     if (progress == null) {
       return 'Re-descarga LRC y TTML con datos incorrectos';
     }
+    final failed = progress.failed > 0
+        ? ' · fallidas ${progress.failed}'
+        : '';
     if (!progress.finished) {
       return 'Escaneadas: ${progress.scanned}/${progress.totalSongs} · '
-          'Encontradas: ${progress.found} · Reparadas: ${progress.fixed}';
+          'Encontradas: ${progress.found} · Reparadas: ${progress.fixed}'
+          '$failed';
     }
     if (progress.error != null) {
       return 'Última reparación con error';
     }
     return 'Última: encontradas ${progress.found} · '
-        'reparadas ${progress.fixed}';
+        'reparadas ${progress.fixed}$failed';
   }
 
   @override
@@ -284,6 +338,24 @@ class _LyricsRepairDialog extends StatelessWidget {
                         fontSize: 13,
                       ),
                     ),
+                    if (data.failed > 0) ...[
+                      Text(
+                        'Fallidas: ${data.failed} '
+                        '(${data.failedLrc} LRC, ${data.failedTtml} TTML)',
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 13,
+                        ),
+                      ),
+                      if (data.lastFailure != null)
+                        Text(
+                          data.lastFailure!,
+                          style: const TextStyle(
+                            color: Colors.orangeAccent,
+                            fontSize: 11,
+                          ),
+                        ),
+                    ],
                     if (data.currentSong.isNotEmpty) ...[
                       const SizedBox(height: 8),
                       Text(
@@ -337,7 +409,12 @@ class _LyricsRepairDialog extends StatelessWidget {
     if (progress.found == 0) {
       return 'No se encontraron LRC ni TTML dañados.';
     }
-    return 'Se repararon ${progress.fixedLrc} de ${progress.foundLrc} LRC y '
+    final base =
+        'Se repararon ${progress.fixedLrc} de ${progress.foundLrc} LRC y '
         '${progress.fixedTtml} de ${progress.foundTtml} TTML dañados.';
+    if (progress.failed == 0) return base;
+    final failure = progress.lastFailure;
+    return '$base\nFallidas: ${progress.failed}'
+        '${failure != null ? '\n$failure' : ''}';
   }
 }

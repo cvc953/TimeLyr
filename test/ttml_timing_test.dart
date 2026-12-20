@@ -122,7 +122,7 @@ void main() {
       );
     });
 
-    test('isTtmlTimingCompatible rechaza duración declarada que no coincide', () {
+    test('isTtmlTimingCompatible rechaza duración mayor y acepta menor o igual', () {
       String ttmlWithDeclaredDuration(String dur) => '''
 <?xml version="1.0" encoding="utf-8"?>
 <tt xmlns="http://www.w3.org/ns/ttml">
@@ -139,7 +139,7 @@ void main() {
       final matchingDeclared = ttmlWithDeclaredDuration('02:00.00');
 
       expect(FileService.isTtmlTimingCompatible(tooLongDeclared, 120), isFalse);
-      expect(FileService.isTtmlTimingCompatible(tooShortDeclared, 120), isFalse);
+      expect(FileService.isTtmlTimingCompatible(tooShortDeclared, 120), isTrue);
       expect(FileService.isTtmlTimingCompatible(matchingDeclared, 120), isTrue);
     });
 
@@ -161,6 +161,27 @@ void main() {
           durationSeconds: song.durationSeconds,
         ),
         isTrue,
+      );
+
+      // La letra puede terminar antes que el audio: duración declarada menor
+      // que la canción sigue siendo válida.
+      await File(ttmlPath).writeAsString('''
+<?xml version="1.0" encoding="utf-8"?>
+<tt xmlns="http://www.w3.org/ns/ttml">
+  <body dur="01:00.00">
+    <div>
+      <p begin="00:01.00" end="00:04.00"><span>Hola</span></p>
+    </div>
+  </body>
+</tt>
+''');
+
+      expect(
+        await FileService.isBadTtmlFile(
+          song.path,
+          durationSeconds: song.durationSeconds,
+        ),
+        isFalse,
       );
 
       await File(ttmlPath).writeAsString('''

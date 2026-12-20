@@ -105,6 +105,8 @@ class LyricsRepairManager {
 
     int? lastFound;
     int? lastFixed;
+    int? lastFailed;
+    String? lastFailure;
     int? lastPercent;
     bool sentInitial = false;
     bool finalQueued = false;
@@ -126,12 +128,16 @@ class LyricsRepairManager {
           !sentInitial ||
           progress.found != lastFound ||
           progress.fixed != lastFixed ||
+          progress.failed != lastFailed ||
+          progress.lastFailure != lastFailure ||
           percent != lastPercent;
       if (!shouldSend) return;
 
       sentInitial = true;
       lastFound = progress.found;
       lastFixed = progress.fixed;
+      lastFailed = progress.failed;
+      lastFailure = progress.lastFailure;
       lastPercent = percent;
       notify(progress, completed: false);
     }
@@ -199,11 +205,18 @@ class LyricsRepairManager {
       return 'No se encontraron LRC ni TTML dañados.';
     }
 
+    final failed = progress.failed > 0
+        ? '\nFallidas: ${progress.failed}'
+        : '';
+    final failure = progress.failed > 0 && progress.lastFailure != null
+        ? '\n${progress.lastFailure}'
+        : '';
     final counts =
         'Encontradas: ${progress.found} '
         '(${progress.foundLrc} LRC, ${progress.foundTtml} TTML) · '
         'Reparadas: ${progress.fixed} '
-        '(${progress.fixedLrc} LRC, ${progress.fixedTtml} TTML)';
+        '(${progress.fixedLrc} LRC, ${progress.fixedTtml} TTML)'
+        '$failed$failure';
 
     if (completed) return counts;
     return '$counts\nEscaneadas: ${progress.scanned}/${progress.totalSongs} canciones';
