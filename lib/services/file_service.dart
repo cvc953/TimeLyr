@@ -95,9 +95,31 @@ class FileService {
         continue;
       }
 
+      final String itemGenre = (item['genre'] as String?)?.trim() ?? '';
+      final int itemYear = (item['year'] as num?)?.toInt() ?? 0;
+
       // Si ya existe en caché, reutilizar la entrada
       if (cachedByPath.containsKey(normalizedPath)) {
-        songs.add(cachedByPath[normalizedPath]!);
+        final cachedSong = cachedByPath[normalizedPath]!;
+        // Las entradas de versiones anteriores no tienen género/año: completarlas.
+        if ((cachedSong.genre.isEmpty && itemGenre.isNotEmpty) ||
+            (cachedSong.year == 0 && itemYear > 0)) {
+          songs.add(
+            Song(
+              path: cachedSong.path,
+              title: cachedSong.title,
+              artist: cachedSong.artist,
+              album: cachedSong.album,
+              durationSeconds: cachedSong.durationSeconds,
+              genre: cachedSong.genre.isEmpty ? itemGenre : cachedSong.genre,
+              year: cachedSong.year == 0 ? itemYear : cachedSong.year,
+              modifiedMs: cachedSong.modifiedMs,
+              size: cachedSong.size,
+            ),
+          );
+        } else {
+          songs.add(cachedSong);
+        }
         onScan(path, i + 1, songs.length);
         continue;
       }
@@ -108,6 +130,8 @@ class FileService {
         artist: item['artist'] as String? ?? '',
         album: item['album'] as String? ?? '',
         durationSeconds: ((item['durationMs'] as num?)?.toInt() ?? 0) ~/ 1000,
+        genre: itemGenre,
+        year: itemYear,
         modifiedMs: DateTime.now().millisecondsSinceEpoch,
         size: 0,
       );

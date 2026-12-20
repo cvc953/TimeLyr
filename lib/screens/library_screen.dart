@@ -15,6 +15,8 @@ import '../services/local_notification_service.dart';
 import '../services/notifications_settings.dart';
 import 'package:path/path.dart' as p;
 import 'package:timelyr/theme/app_theme.dart';
+import 'package:timelyr/utils/view_settings.dart';
+import 'package:timelyr/widgets/alphabet_scroller.dart';
 
 enum LyricFilter { all, noLyrics, lrcOnly, ttmlReady }
 
@@ -23,8 +25,13 @@ enum SongLyricState { noLyrics, lrcOnly, ttmlReady }
 class _LyricStatus {
   final bool hasLrc;
   final bool hasTtml;
+  final bool wordSyncedLrc;
 
-  const _LyricStatus({required this.hasLrc, required this.hasTtml});
+  const _LyricStatus({
+    required this.hasLrc,
+    required this.hasTtml,
+    this.wordSyncedLrc = false,
+  });
 }
 
 class LibraryScreen extends StatefulWidget {
@@ -47,6 +54,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
   final dm = DownloadManager.instance;
   double ttmlProgress = 0.0;
   LyricFilter _lyricFilter = LyricFilter.all;
+  String? _albumFilter;
+  String? _artistFilter;
+  String? _genreFilter;
+  int? _yearFilter;
+  static const double _rowExtent = 105.0; // fixed row height: exact letter jumps
+  final Map<String, int> _letterFirstIndex = {};
+  String? _bubbleLetter;
+  Timer? _bubbleTimer;
   String _searchQuery = '';
   Timer? _searchDebounce;
   int _lyricStatusRefreshRequestId = 0;
@@ -55,6 +70,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
   void dispose() {
     _librarySub?.cancel();
     _searchDebounce?.cancel();
+    _bubbleTimer?.cancel();
+    ViewSettings.statusTags.removeListener(_onViewSettingsChanged);
     super.dispose();
   }
 
@@ -63,7 +80,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
     super.initState();
     allSongs = FileService.librarySongs;
     filteredSongs = List.from(allSongs);
-    filteredSongs.sort((a, b) => a.title.compareTo(b.title));
+    filteredSongs.sort(
+      (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
+    );
+    _rebuildLetterIndex();
+    ViewSettings.statusTags.addListener(_onViewSettingsChanged);
     _refreshSearchCache(allSongs);
     unawaited(_refreshLyricStatusCache(allSongs, reapplyFilters: true));
     // Escuchar cambios en la librería (p. ej. watcher en background)
@@ -78,7 +99,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   StreamSubscription<void>? _librarySub;
 
   SongLyricState _songLyricState(_LyricStatus status) {
-    if (status.hasTtml) {
+    if (status.hasTtml || status.wordSyncedLrc) {
       return SongLyricState.ttmlReady;
     }
     if (status.hasLrc) {
@@ -93,17 +114,37 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final lrcFile = File("${file.parent.path}/$filename.lrc");
     final ttmlFile = File("${file.parent.path}/$filename.ttml");
 
+    final hasLrc = await lrcFile.exists();
+    final wordSyncedLrc = hasLrc && await _lrcHasWordTags(lrcFile);
+
     return _LyricStatus(
-      hasLrc: await lrcFile.exists(),
+      hasLrc: hasLrc,
       hasTtml: await ttmlFile.exists(),
+      wordSyncedLrc: wordSyncedLrc,
     );
+  }
+
+  /// True for "Enhanced LRC" (word-timed) files: <mm:ss.xx> tags near the top.
+  Future<bool> _lrcHasWordTags(File file) async {
+    try {
+      final handle = await file.open();
+      try {
+        final bytes = await handle.read(4096);
+        return hasWordTags(String.fromCharCodes(bytes));
+      } finally {
+        await handle.close();
+      }
+    } catch (_) {
+      return false;
+    }
   }
 
   void _refreshSearchCache(List<Song> songs) {
     _searchBlobByPath.clear();
     for (final song in songs) {
       _searchBlobByPath[song.path] =
-          "${song.title} ${getPrimaryArtist(song.artist)} ${song.album}"
+          "${song.title} ${getPrimaryArtist(song.artist)} ${song.album} "
+                  "${song.genre} ${song.year > 0 ? song.year : ''}"
               .toLowerCase();
     }
   }
@@ -217,8 +258,88 @@ class _LibraryScreenState extends State<LibraryScreen> {
             break;
         }
 
+        if (_albumFilter != null && song.album.trim() != _albumFilter) {
+          return false;
+        }
+        if (_artistFilter != null &&
+            getPrimaryArtist(song.artist).trim() != _artistFilter) {
+          return false;
+        }
+        if (_genreFilter != null && song.genre != _genreFilter) {
+          return false;
+        }
+        if (_yearFilter != null && song.year != _yearFilter) {
+          return false;
+        }
+
         return matchesQuery && matchesLyricFilter;
-      }).toList();
+      }).toList()
+        ..sort(
+          (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
+        );
+      _rebuildLetterIndex();
+    });
+  }
+
+  void _onViewSettingsChanged() {
+    if (!mounted) return;
+    _applyFilters();
+  }
+
+  static String _bucketOf(String title) {
+    final t = title.trim();
+    if (t.isEmpty) return '#';
+    final c = t[0].toUpperCase();
+    return RegExp(r'^[A-Z]$').hasMatch(c) ? c : '#';
+  }
+
+  void _rebuildLetterIndex() {
+    _letterFirstIndex.clear();
+    for (var i = 0; i < filteredSongs.length; i++) {
+      _letterFirstIndex.putIfAbsent(_bucketOf(filteredSongs[i].title), () => i);
+    }
+  }
+
+  Future<void> _refreshLibrary() async {
+    allSongs = FileService.librarySongs;
+    _refreshSearchCache(allSongs);
+    _applyFilters();
+    await _refreshLyricStatusCache(allSongs, reapplyFilters: true);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Biblioteca actualizada.'),
+        duration: Duration(seconds: 2),
+      ),
+    );
+  }
+
+  void _jumpToLetter(String letter) {
+    if (filteredSongs.isEmpty) return;
+    final letters = AlphabetScroller.letters;
+    int? index;
+    for (var i = letters.indexOf(letter); i < letters.length; i++) {
+      index = _letterFirstIndex[letters[i]];
+      if (index != null) break;
+    }
+    index ??= filteredSongs.length - 1;
+
+    final controller = PrimaryScrollController.of(context);
+    if (controller.hasClients) {
+      final target = (index * _rowExtent).clamp(
+        0.0,
+        controller.position.maxScrollExtent,
+      );
+      controller.jumpTo(target);
+    }
+    _bubbleTimer?.cancel();
+    setState(() => _bubbleLetter = letter);
+  }
+
+  void _hideBubbleSoon() {
+    _bubbleTimer?.cancel();
+    _bubbleTimer = Timer(const Duration(milliseconds: 600), () {
+      if (mounted) setState(() => _bubbleLetter = null);
     });
   }
 
@@ -491,7 +612,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
           children: [
             Padding(
               padding: const EdgeInsets.all(12),
-              child: Row(children: [searchBar(), filterBotton()]),
+              child: Row(
+                children: [
+                  searchBar(),
+                  filterBotton(),
+                  advancedFiltersButton(),
+                  refreshButton(),
+                ],
+              ),
             ),
             progressbar(dm),
             expandedlist(),
@@ -519,6 +647,214 @@ class _LibraryScreenState extends State<LibraryScreen> {
     );
   }
 
+  bool get _hasAdvancedFilters =>
+      _albumFilter != null ||
+      _artistFilter != null ||
+      _genreFilter != null ||
+      _yearFilter != null;
+
+  Widget advancedFiltersButton() {
+    return IconButton(
+      tooltip: 'Filtros',
+      icon: Icon(
+        Icons.tune,
+        color: _hasAdvancedFilters ? AppTheme.accent : Colors.white,
+      ),
+      onPressed: _showAdvancedFilters,
+    );
+  }
+
+  Widget refreshButton() {
+    return IconButton(
+      tooltip: 'Actualizar',
+      icon: const Icon(Icons.refresh, color: Colors.white),
+      onPressed: _refreshLibrary,
+    );
+  }
+
+  Widget _filterDropdown<T>({
+    required String label,
+    required T? value,
+    required List<T> items,
+    required String Function(T) text,
+    required ValueChanged<T?> onChanged,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(color: Colors.white70, fontSize: 12),
+          ),
+          DropdownButton<T?>(
+            isExpanded: true,
+            value: value,
+            dropdownColor: AppTheme.backgroundAlt,
+            iconEnabledColor: Colors.white70,
+            underline: Container(height: 1, color: Colors.white24),
+            style: const TextStyle(color: Colors.white),
+            items: [
+              DropdownMenuItem<T?>(
+                value: null,
+                child: const Text('Todos'),
+              ),
+              ...items.map(
+                (item) => DropdownMenuItem<T?>(
+                  value: item,
+                  child: Text(text(item), overflow: TextOverflow.ellipsis),
+                ),
+              ),
+            ],
+            onChanged: onChanged,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showAdvancedFilters() async {
+    final albums = <String>{};
+    final artists = <String>{};
+    final genres = <String>{};
+    final years = <int>{};
+    for (final song in allSongs) {
+      final album = song.album.trim();
+      if (album.isNotEmpty) albums.add(album);
+      final artist = getPrimaryArtist(song.artist).trim();
+      if (artist.isNotEmpty) artists.add(artist);
+      if (song.genre.isNotEmpty) genres.add(song.genre);
+      if (song.year > 0) years.add(song.year);
+    }
+    final albumList = albums.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    final artistList = artists.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    final genreList = genres.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    final yearList = years.toList()..sort((a, b) => b.compareTo(a));
+
+    String? album = _albumFilter;
+    String? artist = _artistFilter;
+    String? genre = _genreFilter;
+    int? year = _yearFilter;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppTheme.background,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            return Padding(
+              padding: EdgeInsets.fromLTRB(
+                16,
+                16,
+                16,
+                16 + MediaQuery.of(sheetContext).viewInsets.bottom,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Filtros',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () => setSheetState(() {
+                            album = null;
+                            artist = null;
+                            genre = null;
+                            year = null;
+                          }),
+                          child: const Text(
+                            'Limpiar',
+                            style: TextStyle(color: Colors.white70),
+                          ),
+                        ),
+                      ],
+                    ),
+                    _filterDropdown<String>(
+                      label: 'Álbum',
+                      value: album,
+                      items: albumList,
+                      text: (v) => v,
+                      onChanged: (v) => setSheetState(() => album = v),
+                    ),
+                    _filterDropdown<String>(
+                      label: 'Artista',
+                      value: artist,
+                      items: artistList,
+                      text: (v) => v,
+                      onChanged: (v) => setSheetState(() => artist = v),
+                    ),
+                    _filterDropdown<String>(
+                      label: 'Género',
+                      value: genre,
+                      items: genreList,
+                      text: (v) => v,
+                      onChanged: (v) => setSheetState(() => genre = v),
+                    ),
+                    _filterDropdown<int>(
+                      label: 'Año',
+                      value: year,
+                      items: yearList,
+                      text: (v) => v.toString(),
+                      onChanged: (v) => setSheetState(() => year = v),
+                    ),
+                    if (genreList.isEmpty && yearList.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 12),
+                        child: Text(
+                          'Aún no hay datos de género o año. Usá Más > Escanear música para cargarlos.',
+                          style: TextStyle(color: Colors.white54, fontSize: 12),
+                        ),
+                      ),
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppTheme.accent,
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed: () => Navigator.of(sheetContext).pop(),
+                        child: const Text('Aplicar'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    if (!mounted) {
+      return;
+    }
+    _albumFilter = album;
+    _artistFilter = artist;
+    _genreFilter = genre;
+    _yearFilter = year;
+    _applyFilters();
+  }
+
   Widget floatingActionButton(DownloadManager dm) {
     return FloatingActionButton(
       onPressed: dm.isRunning ? null : downloadAll,
@@ -537,7 +873,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         onChanged: filterSongs,
         style: const TextStyle(color: Colors.white),
         decoration: InputDecoration(
-          hintText: "Buscar canción, artista o álbum...",
+          hintText: "Buscar canción, artista, álbum, género o año...",
           hintStyle: const TextStyle(color: Colors.white54),
           filled: true,
           fillColor: Colors.white12,
@@ -585,7 +921,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               borderRadius: BorderRadius.circular(8),
             ),
             child: const Text(
-              "TTML listo",
+              "Sincronizada por palabra",
               style: TextStyle(color: Colors.white),
             ),
           ),
@@ -599,7 +935,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               borderRadius: BorderRadius.circular(8),
             ),
             child: const Text(
-              "Solo LRC",
+              "Sincronizada por línea",
               style: TextStyle(color: Colors.white),
             ),
           ),
@@ -613,7 +949,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               borderRadius: BorderRadius.circular(8),
             ),
             child: const Text(
-              "Sin letras",
+              "Sin descargar",
               style: TextStyle(color: Colors.white),
             ),
           ),
@@ -661,7 +997,40 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 style: TextStyle(color: Colors.white70),
               ),
             )
-          : songlist(),
+          : Stack(
+              children: [
+                songlist(),
+                Positioned(
+                  right: 2,
+                  top: 0,
+                  bottom: 0,
+                  child: AlphabetScroller(
+                    onLetter: _jumpToLetter,
+                    onEnd: _hideBubbleSoon,
+                  ),
+                ),
+                if (_bubbleLetter != null)
+                  Center(
+                    child: Container(
+                      width: 72,
+                      height: 72,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: AppTheme.accent.withValues(alpha: 0.9),
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: Text(
+                        _bubbleLetter!,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 36,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
     );
   }
 
@@ -687,6 +1056,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
       controller: primary,
       physics: const BouncingScrollPhysics(),
       itemCount: filteredSongs.length,
+      itemExtent: _rowExtent,
+      padding: const EdgeInsets.only(right: 18),
       itemBuilder: (_, i) {
         final song = filteredSongs[i];
 
@@ -757,6 +1128,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         // Título y Artista
         Expanded(
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
@@ -766,25 +1138,36 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: 18,
+                  height: 1.1,
                   fontWeight: FontWeight.bold,
                 ),
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 2),
               Text(
                 "${song.artist} • ${song.album}",
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.white70, fontSize: 14),
+                style: const TextStyle(
+                  color: Colors.white70,
+                  fontSize: 14,
+                  height: 1.1,
+                ),
               ),
+              if (ViewSettings.statusTags.value) ...[
+                const SizedBox(height: 2),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: _buildLyricStateChip(songState),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
 
         const SizedBox(width: 12),
-
-        _buildLyricStateChip(songState),
-
-        const SizedBox(width: 8),
 
         // Estado por tipo: LRC y TTML. Si falta uno, se muestra su descarga.
         Row(
@@ -868,17 +1251,17 @@ class _LibraryScreenState extends State<LibraryScreen> {
     switch (state) {
       case SongLyricState.ttmlReady:
         return _stateChip(
-          label: 'TTML listo',
+          label: 'Sincronizada por palabra',
           color: Colors.greenAccent,
         );
       case SongLyricState.lrcOnly:
         return _stateChip(
-          label: 'Solo LRC',
+          label: 'Sincronizada por línea',
           color: Colors.amberAccent,
         );
       case SongLyricState.noLyrics:
         return _stateChip(
-          label: 'Sin letras',
+          label: 'Sin descargar',
           color: Colors.white60,
         );
     }
@@ -886,7 +1269,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   Widget _stateChip({required String label, required Color color}) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.16),
         borderRadius: BorderRadius.circular(999),
@@ -894,9 +1277,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
       ),
       child: Text(
         label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: TextStyle(
           color: color,
-          fontSize: 11,
+          fontSize: 10,
+          height: 1.1,
           fontWeight: FontWeight.w600,
         ),
       ),
