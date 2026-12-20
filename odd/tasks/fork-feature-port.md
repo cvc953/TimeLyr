@@ -1,0 +1,153 @@
+# Port TimeLyr-Remix features without losing local fixes
+
+## Objective
+
+Port the user-selected features from `hackkboi2020/TimeLyr-Remix` into the
+local TimeLyr app while preserving the local lrc.red/ISRC TTML pipeline,
+LRCLib-only `.lrc` writes, repair manager, Android all-files permission
+handling, Spanish UI copy, separate LRC/TTML indicators, and existing tests.
+
+## Source and exclusions
+
+- Fork clone: `/tmp/opencode/TimeLyr-Remix` at `3e28202`.
+- Include: themes/custom themes/accent color picker, artwork accent, viewer
+  sync badge and cleaned display, library A-Z scroller, advanced
+  album/artist/genre/year filters, refresh button, genre/year metadata,
+  lyric status tags + hide toggle, grouped More screen, backup export/import,
+  retry missing TTML, manual LRC/TTML search with word-synced providers and
+  TTML preview, release workflow/signing config.
+- Exclude per user request: folder view and excluded folders (and the folder
+  filter bar/FolderIndex).
+- Exclude: English translation (keep Spanish UI copy), applicationId/label
+  changes (keep `com.cvc953.lyrio` / TimeLyr), old fork `saveTTMLForSong`,
+  old fork repair dialog, old fork notification service, old fork KPoE mirror
+  list, and direct non-LRCLib `.lrc` writes.
+
+## Constraints
+
+- `.lrc` writes remain LRCLib-only (automatic and manual LRCLib results).
+  Word-synced Enhanced LRC results from other providers must be converted to
+  TTML and saved as `.ttml`.
+- Manual TTML saves must validate timing (`hasTtmlTiming` and
+  `isTtmlTimingCompatible`) and respect `AppPermissions.hasStorageWriteAccess`
+  and overwrite confirmation.
+- Keep the local automatic TTML pipeline (lrc.red with ISRC + KPoE fallback)
+  and local repair fallback behavior intact.
+- New UI strings are Spanish, matching existing app copy. Technical
+  identifiers/comments remain English.
+- No new pubspec dependencies; do not touch unrelated dirty files
+  (`analysis_options.yaml`, `pubspec.lock`, Android prefs/report, `.atl/`).
+- Do not commit; parent verifies and commits each work unit.
+
+## Tasks
+
+### P1 — Theme, view settings, viewer polish
+
+- [x] T1.1 Port `AppTheme` presets, custom theme, accent override,
+  persistence, `load()`, `restoreCustom`, and `mytheme`; load in `main.dart`.
+- [x] T1.2 Port `ColorPickerDialog`, `GradientBackground` using
+  `AppTheme.gradient`, and `ViewSettings` with `artworkAccent` and
+  `statusTags` only (no folder view/excluded folders); load in `main.dart`.
+- [x] T1.3 Port `ArtworkAccent` and extend `lyrics_utils.dart` with
+  `cleanTrackTitle`, `searchArtist`, `cleanLyricsForDisplay`, and a
+  `hasWordTags` helper.
+- [x] T1.4 Adopt `AppTheme` colors in existing screens/widgets (home, main,
+  library, lyrics viewer, more, search, about, lyric preview, scan music,
+  select directory, toggle notifications) keeping local Spanish copy and
+  existing behavior.
+- [x] T1.5 Update `LyricsViewer` with fork sync badge (word/line/plain),
+  cleaned LRC/TTML display, artwork accent, AppTheme colors, and preserve
+  local TTML-in-memory fallback and manual search handling.
+
+### P2 — Library UX and metadata
+
+- [ ] T2.1 Add `genre` and `year` to `Song`, `FileService` scan, and Android
+  `MetadataReaderPlugin.kt` (API 30+ genre column, older Genres table).
+- [ ] T2.2 Port A-Z `AlphabetScroller`, letter buckets, fixed row extent,
+  refresh button, and advanced album/artist/genre/year filter sheet using
+  Spanish labels; adapt to local list layout.
+- [ ] T2.3 Port lyric status semantics and status-tag hide toggle while
+  keeping local separate LRC/TTML download indicators and local download
+  flows/notifications/permission handling.
+- [ ] T2.4 Search blob includes genre/year; filter state and refresh work
+  with local library updates.
+
+### P3 — More screen, backup, miss cache
+
+- [ ] T3.1 Port `BackupService` (settings + relative lyric export/import,
+  import never overwrites existing lyrics) adapted to AppTheme/AppStorage/
+  NotificationSettings and Spanish messages; include `artworkAccent` and
+  `statusTags` settings, exclude folder-view keys.
+- [ ] T3.2 Port `TtmlMissCache` and integrate it safely with local automatic
+  TTML lookups: honor cache in background lookups, bypass cache in explicit
+  retry/repair/manual TTML downloads, record only definitive misses, clear on
+  successful save.
+- [ ] T3.3 Regroup More screen into categories (Apariencia, Biblioteca,
+  Letras y descargas, Copia de seguridad, Acerca de) with theme dialog/custom
+  editor, artwork accent toggle, status tags toggle, storage, scan music,
+  launch scan toggle, notifications, local repair tile/dialog/permission
+  flow, retry missing TTML, backup export/import, about.
+- [ ] T3.4 Keep local repair manager progress/dialog/permission flow
+  unchanged and verify backup import/export messages and permission errors.
+
+### P4 — Manual LRC/TTML search and word-synced providers
+
+- [ ] T4.1 Port `WordSyncProviders` with local cleaned KPoE servers, local
+  lrc.red service or equivalent validation, word-tag detection,
+  `kpoeJsonToElrc`, and TTML word-level check; avoid dead fork mirrors.
+- [ ] T4.2 Add Enhanced LRC to TTML conversion and manual TTML save in
+  `FileService` with permission, timing, untimed, span validity, overwrite,
+  and miss-cache clearing; never write non-LRCLib `.lrc`.
+- [ ] T4.3 Port `TtmlPreviewScreen` in Spanish with preview, word-level
+  badge, overwrite confirmation, save as `.ttml`, and error/permission
+  messages.
+- [ ] T4.4 Extend `SearchScreen` with LRC/TTML mode segmented control:
+  LRC keeps LRCLib manual results; TTML searches word-sync providers and
+  previews/saves `.ttml`. Update `LyricsViewer` navigation handling for both
+  result types.
+- [ ] T4.5 Add focused offline tests for Enhanced LRC conversion, manual
+  TTML timing validation/permission failure, and existing test suite passes.
+
+### P5 — Release workflow and signing
+
+- [ ] T5.1 Port persistent release signing config to
+  `android/app/build.gradle.kts` keeping `applicationId`.
+- [ ] T5.2 Port improved release workflow(s) adapted to TimeLyr naming and
+  tag/build rules; keep existing workflow usable.
+
+## Route
+
+- Delegated direct per phase: one bounded writer per phase, parent inspects
+  diff, runs focused/full checks, and commits each work unit on
+  `feat/lrc-red-ttml`.
+
+## Acceptance criteria
+
+- Themes, custom theme editor, accent picker, artwork accent, viewer badge
+  and clean text work and persist across restarts.
+- Library has A-Z scroller, refresh, album/artist/genre/year filters, and
+  status tags toggle while preserving LRC/TTML per-format download icons.
+- More screen is grouped and contains backup export/import, retry missing
+  TTML, theme/artwork/status settings, and local repair flow with permission
+  handling.
+- Manual search supports LRC (LRCLib) and TTML (word-sync providers); TTML
+  results validate timing, require write permission, and save only `.ttml`.
+- Local repair fallback and lrc.red/ISRC/KPoE pipeline tests still pass.
+- New code has focused tests where deterministic; analyze has no errors or
+  warnings; full suite keeps only the 3 known pre-existing failures.
+
+## Checks
+
+- Per phase: `flutter analyze --no-pub` on touched files, focused tests, full
+  `flutter test --no-pub`, and `git diff --check`.
+- Run native review preflight/assessment per served candidate when RDD is
+  required before declaring completion.
+
+## Progress
+
+- Created 2026-12-20 after user authorized porting all fork features except
+  folder view.
+
+- P1 implemented in commit `ed0f36a`. Focused `test/lyrics_utils_test.dart`
+  passed (+8); full suite +64 -3 with the 3 known pre-existing failures;
+  analyze on touched files had no errors/warnings; `git diff --check` clean.
