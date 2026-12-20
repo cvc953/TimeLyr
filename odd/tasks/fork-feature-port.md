@@ -74,20 +74,20 @@ handling, Spanish UI copy, separate LRC/TTML indicators, and existing tests.
 
 ### P3 — More screen, backup, miss cache
 
-- [ ] T3.1 Port `BackupService` (settings + relative lyric export/import,
+- [x] T3.1 Port `BackupService` (settings + relative lyric export/import,
   import never overwrites existing lyrics) adapted to AppTheme/AppStorage/
   NotificationSettings and Spanish messages; include `artworkAccent` and
   `statusTags` settings, exclude folder-view keys.
-- [ ] T3.2 Port `TtmlMissCache` and integrate it safely with local automatic
+- [x] T3.2 Port `TtmlMissCache` and integrate it safely with local automatic
   TTML lookups: honor cache in background lookups, bypass cache in explicit
   retry/repair/manual TTML downloads, record only definitive misses, clear on
   successful save.
-- [ ] T3.3 Regroup More screen into categories (Apariencia, Biblioteca,
+- [x] T3.3 Regroup More screen into categories (Apariencia, Biblioteca,
   Letras y descargas, Copia de seguridad, Acerca de) with theme dialog/custom
   editor, artwork accent toggle, status tags toggle, storage, scan music,
   launch scan toggle, notifications, local repair tile/dialog/permission
   flow, retry missing TTML, backup export/import, about.
-- [ ] T3.4 Keep local repair manager progress/dialog/permission flow
+- [x] T3.4 Keep local repair manager progress/dialog/permission flow
   unchanged and verify backup import/export messages and permission errors.
 
 ### P4 — Manual LRC/TTML search and word-synced providers
@@ -157,3 +157,9 @@ handling, Spanish UI copy, separate LRC/TTML indicators, and existing tests.
   the local LRC/TTML indicators; A-Z scroller, refresh, advanced filters, and
   genre/year metadata are in place. Focused tests +12; full suite +68 -3
   (known pre-existing failures); analyze no errors/warnings; diff check clean.
+
+- P3 implemented in commit `feat(settings)` work unit. Added grouped More
+  screen with theme/custom editor, ViewSettings switches, backup export/import
+  with permission guard, TtmlMissCache with safe background/repair/explicit
+  download integration. Focused tests +18 passed; full suite +72 -3 known;
+  analyze no errors/warnings; diff check clean.
