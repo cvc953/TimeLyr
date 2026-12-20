@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:timelyr/services/kpoe_remote_service.dart';
 import 'package:timelyr/services/local_isrc_reader.dart';
 import 'package:timelyr/services/lrc_red_service.dart';
+import 'package:timelyr/services/word_sync_providers.dart';
 import '../utils/permissions.dart';
 import '../utils/ttml_miss_cache.dart';
 
@@ -265,14 +266,16 @@ class FileService {
     String ttmlContent, {
     bool requireSpans = true,
     bool addSpanSpaces = true,
+    bool overwrite = false,
   }) async {
     try {
       final ttmlPath = _ttmlPathFor(songPath);
 
       // Si ya existe un .ttml para esta canción, comprobar su integridad.
-      // Si parece válido, no reintentar; si parece dañado, proceder a descargar.
+      // Si parece válido y no se pidió sobrescribir, no reintentar; si parece
+      // dañado, proceder a descargar/sobrescribir.
       final existing = File(ttmlPath);
-      if (existing.existsSync()) {
+      if (!overwrite && existing.existsSync()) {
         try {
           final existingContent = await existing.readAsString();
           if (_isValidTtml(existingContent) &&
@@ -532,6 +535,109 @@ class FileService {
         song,
         ignoreMissCache: ignoreMissCache,
       )).saved;
+
+  /// Busca letras sincronizadas por palabra/TTML en los proveedores manuales.
+  static Future<List<WordSyncResult>> searchWordSynced({
+    required String title,
+    required String artist,
+    String album = '',
+    int durationSeconds = 0,
+    String isrc = '',
+    WordSyncStats? stats,
+  }) {
+    return WordSyncProviders.search(
+      WordSyncQuery(
+        title: title,
+        artist: artist,
+        album: album,
+        durationSec: durationSeconds,
+        isrc: isrc,
+      ),
+      stats: stats,
+    );
+  }
+
+  /// Valida y guarda un resultado manual de TTML o Enhanced LRC como `.ttml`.
+  /// Nunca escribe un archivo `.lrc` (reservado exclusivamente a LRCLib).
+  static Future<TtmlSaveResult> saveManualTtml(
+    String songPath,
+    Song song,
+    WordSyncResult result, {
+    bool overwrite = false,
+    Future<bool> Function()? permissionCheck,
+  }) async {
+    final hasPermission =
+        await (permissionCheck ?? AppPermissions.hasStorageWriteAccess)();
+    if (!hasPermission) {
+      return const TtmlSaveResult.failure(
+        TtmlSaveFailure.permissionDenied,
+        _permissionMessage,
+      );
+    }
+
+    final rawTtml = result.format == WordSyncFormat.elrc
+        ? WordSyncProviders.elrcToTtml(
+            result.content,
+            title: song.title,
+            artist: song.artist,
+          )
+        : result.content;
+
+    if (rawTtml.trim().isEmpty) {
+      return const TtmlSaveResult.failure(
+        TtmlSaveFailure.untimed,
+        'La letra seleccionada no contiene marcas de tiempo válidas.',
+      );
+    }
+
+    final normalized = KpoeRemoteService.normalizeTtml(rawTtml);
+
+    if (!hasTtmlTiming(normalized)) {
+      return const TtmlSaveResult.failure(
+        TtmlSaveFailure.untimed,
+        'La letra disponible no está sincronizada.',
+      );
+    }
+
+    if (!_isValidTtml(normalized)) {
+      return const TtmlSaveResult.failure(
+        TtmlSaveFailure.invalidTtml,
+        'El TTML seleccionado no es válido.',
+      );
+    }
+
+    if (!isTtmlTimingCompatible(normalized, song.durationSeconds)) {
+      return const TtmlSaveResult.failure(
+        TtmlSaveFailure.timingMismatch,
+        'El TTML seleccionado no coincide con la duración de la canción.',
+      );
+    }
+
+    final ttmlFile = File(_ttmlPathFor(songPath));
+    if (!overwrite && await ttmlFile.exists()) {
+      return const TtmlSaveResult.failure(
+        TtmlSaveFailure.storage,
+        'Ya existe un archivo .ttml para esta canción.',
+      );
+    }
+
+    final requireSpans = result.format == WordSyncFormat.elrc
+        ? WordSyncProviders.hasWordTags(result.content)
+        : false;
+
+    final saveResult = await _saveTTMLContent(
+      songPath,
+      song,
+      normalized,
+      requireSpans: requireSpans,
+      addSpanSpaces: true,
+      overwrite: overwrite,
+    );
+    if (saveResult.saved) {
+      await TtmlMissCache.clear(songPath);
+    }
+    return saveResult;
+  }
 
   static Future<void> deleteTtmlForSong(String songPath) async {
     if (!await AppPermissions.hasStorageWriteAccess()) {
