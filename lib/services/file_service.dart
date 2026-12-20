@@ -14,6 +14,7 @@ import '../utils/permissions.dart';
 enum TtmlSaveFailure {
   permissionDenied,
   timingMismatch,
+  untimed,
   notFound,
   network,
   invalidTtml,
@@ -174,6 +175,11 @@ class FileService {
     final maxSeconds = KpoeRemoteService.maxTtmlTimestampSeconds(ttml);
     if (maxSeconds == null || maxSeconds <= 0) return false;
     return maxSeconds <= durationSeconds + tolerance;
+  }
+
+  static bool hasTtmlTiming(String ttml) {
+    final maxSeconds = KpoeRemoteService.maxTtmlTimestampSeconds(ttml);
+    return maxSeconds != null && maxSeconds > 0;
   }
 
   static Future<bool> _hasValidTtml(
@@ -351,6 +357,14 @@ class FileService {
       artist: song.artist,
     );
 
+    if (!hasTtmlTiming(converted)) {
+      print('Lyrics+ TTML rejected: no timing (${song.title})');
+      return const TtmlSaveResult.failure(
+        TtmlSaveFailure.untimed,
+        'La letra disponible no está sincronizada.',
+      );
+    }
+
     if (!isTtmlTimingCompatible(converted, song.durationSeconds)) {
       print(
         'Lyrics+ TTML rejected: timing does not match song duration '
@@ -388,6 +402,16 @@ class FileService {
       }
 
       final normalized = KpoeRemoteService.normalizeTtml(lrcRedTtml);
+      if (!hasTtmlTiming(normalized)) {
+        print('lrc.red TTML rejected: no timing (${song.title})');
+        return (
+          saved: false,
+          failure: const TtmlSaveResult.failure(
+            TtmlSaveFailure.untimed,
+            'La letra disponible no está sincronizada.',
+          ),
+        );
+      }
       if (!isTtmlTimingCompatible(normalized, song.durationSeconds)) {
         print(
           'lrc.red TTML rejected: timing does not match song duration '
@@ -425,6 +449,16 @@ class FileService {
 
   static Future<bool> saveTTMLForSong(String songPath, Song song) async =>
       (await saveTTMLForSongResult(songPath, song)).saved;
+
+  static Future<void> deleteTtmlForSong(String songPath) async {
+    if (!await AppPermissions.hasStorageWriteAccess()) {
+      throw FileSystemException(_permissionMessage, _ttmlPathFor(songPath));
+    }
+    final ttmlFile = File(_ttmlPathFor(songPath));
+    if (await ttmlFile.exists()) {
+      await ttmlFile.delete();
+    }
+  }
 
   static Future<Uint8List?> loadArtwork(String path) async {
     try {

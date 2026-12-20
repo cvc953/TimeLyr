@@ -74,6 +74,31 @@ void main() {
       expect(FileService.isTtmlTimingCompatible(longTtml, 0), isTrue);
     });
 
+    test('hasTtmlTiming detecta TTML sin timing y con timing real', () {
+      expect(
+        FileService.hasTtmlTiming(
+          '<tt><body><div><p>Hola</p></div></body></tt>',
+        ),
+        isFalse,
+      );
+      expect(
+        FileService.hasTtmlTiming(
+          '<tt><body dur="00:00.000"><div>'
+          '<p begin="00:00.000" end="00:00.000">Hola</p>'
+          '</div></body></tt>',
+        ),
+        isFalse,
+      );
+      expect(
+        FileService.hasTtmlTiming(
+          '<tt><body><div>'
+          '<p begin="00:01.00" end="00:04.00">Hola</p>'
+          '</div></body></tt>',
+        ),
+        isTrue,
+      );
+    });
+
     test('isBadTtmlFile marca como dañado un TTML con timing de otra versión', () async {
       await File(ttmlPath).writeAsString(longTtml);
 

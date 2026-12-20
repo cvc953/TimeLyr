@@ -342,6 +342,44 @@ class LyricsService {
     }
   }
 
+  static Future<String?> _repairTtmlWithLrclibFallback(
+    Song song, {
+    required Future<LyricsFetchResult> Function(Song song) fetchLyrics,
+    required Future<void> Function(Song song) deleteTtml,
+  }) async {
+    final result = await fetchLyrics(song);
+    final lyrics = result.lyrics;
+
+    if (lyrics == null || lyrics.trim().isEmpty) {
+      if (result.failure == LyricsFetchFailure.network) {
+        return result.message ?? 'No se pudo consultar LRCLib.';
+      }
+      if (result.failure == LyricsFetchFailure.permissionDenied) {
+        return result.message ?? _permissionMessage;
+      }
+      return 'Solo hay letra sin sincronizar y LRCLib no tiene letra.';
+    }
+
+    try {
+      await FileService.saveLRC(song.path, lyrics, song);
+    } on FileSystemException catch (e) {
+      final errorCode = e.osError?.errorCode;
+      if (errorCode == 13 || errorCode == 1) {
+        return _permissionMessage;
+      }
+      return 'No se pudo guardar la letra de LRCLib.';
+    } catch (_) {
+      return 'No se pudo guardar la letra de LRCLib.';
+    }
+
+    try {
+      await deleteTtml(song);
+    } catch (_) {
+      return 'Se guardó la letra de LRCLib pero no se pudo borrar el TTML dañado.';
+    }
+    return null;
+  }
+
   /// Escanea canciones de la biblioteca, detecta LRC y TTML dañados y los
   /// vuelve a descargar. Devuelve cuántos se pudieron reparar de cada tipo.
   ///
@@ -354,20 +392,33 @@ class LyricsService {
     Future<bool> Function(String path, {int durationSeconds})? checkBadTtml,
     Future<String?> Function(Song song, String lrcPath)? repairLrc,
     Future<String?> Function(Song song)? repairTtml,
+    Future<TtmlSaveResult> Function(Song song)? saveTtmlForRepair,
+    Future<LyricsFetchResult> Function(Song song)? fetchLrclibForFallback,
+    Future<void> Function(Song song)? deleteTtmlForRepair,
   }) async {
     final lrcChecker = checkBadLrc ?? isBadLrcFile;
     final ttmlChecker = checkBadTtml ?? FileService.isBadTtmlFile;
     final lrcRepairer = repairLrc ?? _redownloadLrcPreservingOnFailure;
+    final saveTtml =
+        saveTtmlForRepair ??
+        (Song song) => FileService.saveTTMLForSongResult(song.path, song);
+    final fetchLrclib = fetchLrclibForFallback ?? fetchLyricsResult;
+    final deleteTtml =
+        deleteTtmlForRepair ??
+        (Song song) => FileService.deleteTtmlForSong(song.path);
     final ttmlRepairer =
         repairTtml ??
         (Song song) async {
-          final result = await FileService.saveTTMLForSongResult(
-            song.path,
-            song,
-          );
-          return result.saved
-              ? null
-              : (result.message ?? 'No se pudo reparar el TTML.');
+          final result = await saveTtml(song);
+          if (result.saved) return null;
+          if (result.failure == TtmlSaveFailure.untimed) {
+            return _repairTtmlWithLrclibFallback(
+              song,
+              fetchLyrics: fetchLrclib,
+              deleteTtml: deleteTtml,
+            );
+          }
+          return result.message ?? 'No se pudo reparar el TTML.';
         };
 
     int scanned = 0;
@@ -439,23 +490,32 @@ class LyricsService {
       }
 
       if (badLrc) {
-        String? reason;
-        try {
-          reason = await lrcRepairer(song, lrcPath);
-        } catch (_) {
-          reason = 'Error inesperado al reparar el LRC.';
-        }
-        if (!await lrcChecker(
+        final stillBadLrc = await lrcChecker(
           lrcPath,
           durationSeconds: song.durationSeconds,
-        )) {
+        );
+        if (!stillBadLrc) {
           fixedLrc++;
           emit(song.title);
         } else {
-          failedLrc++;
-          lastFailure =
-              '${song.title}: ${reason ?? 'No se pudo reparar el LRC.'}';
-          emit(song.title);
+          String? reason;
+          try {
+            reason = await lrcRepairer(song, lrcPath);
+          } catch (_) {
+            reason = 'Error inesperado al reparar el LRC.';
+          }
+          if (!await lrcChecker(
+            lrcPath,
+            durationSeconds: song.durationSeconds,
+          )) {
+            fixedLrc++;
+            emit(song.title);
+          } else {
+            failedLrc++;
+            lastFailure =
+                '${song.title}: ${reason ?? 'No se pudo reparar el LRC.'}';
+            emit(song.title);
+          }
         }
       }
     }
