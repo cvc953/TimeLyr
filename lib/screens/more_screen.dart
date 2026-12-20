@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:timelyr/screens/about_screen.dart';
 import 'package:timelyr/services/file_service.dart';
+import 'package:timelyr/services/lyrics_repair_manager.dart';
 import 'package:timelyr/services/lyrics_service.dart';
 import 'package:timelyr/widgets/scan_music.dart';
 import 'package:timelyr/widgets/select_directory.dart';
@@ -37,112 +38,30 @@ class _MoreScreenState extends State<MoreScreen> {
   }
 
   void _fixBadLyrics(BuildContext context) {
+    final manager = LyricsRepairManager.instance;
+    if (!manager.isRunning) {
+      unawaited(manager.start(FileService.librarySongs));
+    }
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) {
-        int fixedLrc = 0;
-        int fixedTtml = 0;
-        int totalLrc = 0;
-        int totalTtml = 0;
-        bool finished = false;
-        String currentSong = '';
-        String? error;
-        bool started = false;
-
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            if (!started) {
-              started = true;
-              Future.microtask(() async {
-                try {
-                  final result = await LyricsService.fixBadLyricsFiles(
-                    FileService.librarySongs,
-                    onProgress: (i, totalSongs, title) {
-                      if (!ctx.mounted) return;
-                      setDialogState(() {
-                        currentSong = title;
-                      });
-                    },
-                  );
-                  if (!ctx.mounted) return;
-                  setDialogState(() {
-                    fixedLrc = result.fixedLrc;
-                    fixedTtml = result.fixedTtml;
-                    totalLrc = result.totalLrc;
-                    totalTtml = result.totalTtml;
-                    finished = true;
-                  });
-                } catch (_) {
-                  if (!ctx.mounted) return;
-                  setDialogState(() {
-                    error = 'No se pudieron reparar las letras dañadas.';
-                    finished = true;
-                  });
-                }
-              });
-            }
-
-            final int totalIssues = totalLrc + totalTtml;
-            final String title = !finished
-                ? (totalIssues == 0
-                      ? 'Buscando letras dañadas...'
-                      : 'Reparando...')
-                : error != null
-                ? 'Error al reparar'
-                : 'Reparación completa';
-            final String message =
-                error ??
-                (totalIssues == 0
-                    ? 'No se encontraron LRC ni TTML dañados.'
-                    : 'Se repararon $fixedLrc de $totalLrc LRC y '
-                          '$fixedTtml de $totalTtml TTML dañados.');
-
-            return AlertDialog(
-              backgroundColor: const Color(0xFF0D1B2A),
-              title: Text(
-                title,
-                style: const TextStyle(color: Colors.white),
-              ),
-              content: !finished
-                  ? Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const LinearProgressIndicator(
-                          color: Colors.blueAccent,
-                          backgroundColor: Colors.white24,
-                        ),
-                        if (currentSong.isNotEmpty) ...[
-                          const SizedBox(height: 12),
-                          Text(
-                            currentSong,
-                            style: const TextStyle(
-                              color: Colors.white70,
-                              fontSize: 13,
-                            ),
-                            textAlign: TextAlign.center,
-                          ),
-                        ],
-                      ],
-                    )
-                  : Text(
-                      message,
-                      style: const TextStyle(color: Colors.white70),
-                    ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: const Text(
-                    'Cerrar',
-                    style: TextStyle(color: Colors.white),
-                  ),
-                ),
-              ],
-            );
-          },
-        );
-      },
+      builder: (_) => _LyricsRepairDialog(manager: manager),
     );
+  }
+
+  String _repairTileSubtitle(LyricsRepairProgress? progress) {
+    if (progress == null) {
+      return 'Re-descarga LRC y TTML con datos incorrectos';
+    }
+    if (!progress.finished) {
+      return 'Escaneadas: ${progress.scanned}/${progress.totalSongs} · '
+          'Encontradas: ${progress.found} · Reparadas: ${progress.fixed}';
+    }
+    if (progress.error != null) {
+      return 'Última reparación con error';
+    }
+    return 'Última: encontradas ${progress.found} · '
+        'reparadas ${progress.fixed}';
   }
 
   @override
@@ -259,17 +178,25 @@ class _MoreScreenState extends State<MoreScreen> {
               showDialog(context: context, builder: (context) => ScanMusic());
             },
           ),
-          ListTile(
-            leading: Icon(Icons.healing, color: Colors.orangeAccent),
-            title: Text(
-              'Reparar letras dañadas',
-              style: TextStyle(color: Colors.white),
-            ),
-            subtitle: const Text(
-              'Re-descarga LRC y TTML con datos incorrectos',
-              style: TextStyle(color: Colors.white60, fontSize: 11),
-            ),
-            onTap: () => _fixBadLyrics(context),
+          ValueListenableBuilder<LyricsRepairProgress?>(
+            valueListenable: LyricsRepairManager.instance.progressNotifier,
+            builder: (context, progress, _) {
+              return ListTile(
+                leading: Icon(Icons.healing, color: Colors.orangeAccent),
+                title: Text(
+                  'Reparar letras dañadas',
+                  style: TextStyle(color: Colors.white),
+                ),
+                subtitle: Text(
+                  _repairTileSubtitle(progress),
+                  style: const TextStyle(
+                    color: Colors.white60,
+                    fontSize: 11,
+                  ),
+                ),
+                onTap: () => _fixBadLyrics(context),
+              );
+            },
           ),
           ListTile(
             leading: Icon(Icons.info, color: Colors.white),
@@ -284,5 +211,133 @@ class _MoreScreenState extends State<MoreScreen> {
         ],
       ),
     );
+  }
+}
+
+/// Live repair dialog. It only listens to the manager: closing it never
+/// cancels the running repair.
+class _LyricsRepairDialog extends StatelessWidget {
+  const _LyricsRepairDialog({required this.manager});
+
+  final LyricsRepairManager manager;
+
+  static const LyricsRepairProgress _empty = LyricsRepairProgress(
+    scanned: 0,
+    totalSongs: 0,
+    foundLrc: 0,
+    foundTtml: 0,
+    fixedLrc: 0,
+    fixedTtml: 0,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<LyricsRepairProgress?>(
+      valueListenable: manager.progressNotifier,
+      builder: (context, progress, _) {
+        final data = progress ?? _empty;
+        final bool running = !data.finished;
+        final String title = data.error != null
+            ? 'Error al reparar'
+            : data.finished
+            ? 'Reparación completa'
+            : data.found == 0
+            ? 'Buscando letras dañadas...'
+            : 'Reparando letras dañadas...';
+
+        return AlertDialog(
+          backgroundColor: const Color(0xFF0D1B2A),
+          title: Text(title, style: const TextStyle(color: Colors.white)),
+          content: running
+              ? Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    LinearProgressIndicator(
+                      value: data.totalSongs > 0
+                          ? data.scanned / data.totalSongs
+                          : null,
+                      color: Colors.blueAccent,
+                      backgroundColor: Colors.white24,
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Escaneadas: ${data.scanned}/${data.totalSongs}',
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 13,
+                      ),
+                    ),
+                    Text(
+                      'Encontradas: ${data.found} '
+                      '(${data.foundLrc} LRC, ${data.foundTtml} TTML)',
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 13,
+                      ),
+                    ),
+                    Text(
+                      'Reparadas: ${data.fixed} '
+                      '(${data.fixedLrc} LRC, ${data.fixedTtml} TTML)',
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 13,
+                      ),
+                    ),
+                    if (data.currentSong.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        data.currentSong,
+                        style: const TextStyle(
+                          color: Colors.white54,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ],
+                )
+              : Text(
+                  _finishedMessage(data),
+                  style: const TextStyle(color: Colors.white70),
+                ),
+          actions: [
+            if (running)
+              TextButton(
+                onPressed: () {
+                  final messenger = ScaffoldMessenger.maybeOf(context);
+                  Navigator.of(context).pop();
+                  messenger?.showSnackBar(
+                    const SnackBar(
+                      content: Text('La reparación continúa en segundo plano.'),
+                    ),
+                  );
+                },
+                child: const Text(
+                  'Segundo plano',
+                  style: TextStyle(color: Colors.white),
+                ),
+              )
+            else
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text(
+                  'Cerrar',
+                  style: TextStyle(color: Colors.white),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  String _finishedMessage(LyricsRepairProgress progress) {
+    final error = progress.error;
+    if (error != null) return error;
+    if (progress.found == 0) {
+      return 'No se encontraron LRC ni TTML dañados.';
+    }
+    return 'Se repararon ${progress.fixedLrc} de ${progress.foundLrc} LRC y '
+        '${progress.fixedTtml} de ${progress.foundTtml} TTML dañados.';
   }
 }
