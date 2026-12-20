@@ -4,6 +4,7 @@ import 'package:timelyr/services/lrclib_service.dart';
 import 'package:timelyr/widgets/gradient_background.dart';
 import 'lyric_preview_screen.dart';
 import '../models/song.dart';
+import 'package:timelyr/theme/app_theme.dart';
 
 class SearchScreen extends StatefulWidget {
   final String initialTitle;
@@ -115,7 +116,7 @@ class _SearchScreenState extends State<SearchScreen> {
   Widget build(BuildContext context) {
     return GradientBackground(
       child: Scaffold(
-        backgroundColor: Color(0xFF0D1B2A),
+        backgroundColor: AppTheme.background,
         appBar: AppBar(
           automaticallyImplyLeading: false,
           backgroundColor: Colors.transparent,
@@ -196,7 +197,7 @@ class _SearchScreenState extends State<SearchScreen> {
               child: ElevatedButton(
                 onPressed: isSearching ? null : _onSearch,
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.blueAccent,
+                  backgroundColor: AppTheme.accent,
                   padding: const EdgeInsets.symmetric(
                     vertical: 10,
                     horizontal: 20,

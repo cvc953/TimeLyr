@@ -14,6 +14,7 @@ import '../services/download_manager.dart';
 import '../services/local_notification_service.dart';
 import '../services/notifications_settings.dart';
 import 'package:path/path.dart' as p;
+import 'package:timelyr/theme/app_theme.dart';
 
 enum LyricFilter { all, noLyrics, lrcOnly, ttmlReady }
 
@@ -471,7 +472,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Widget build(BuildContext context) {
     return GradientBackground(
       child: Scaffold(
-        backgroundColor: Color(0xFF0D1B2A),
+        backgroundColor: AppTheme.background,
         appBar: AppBar(
           automaticallyImplyLeading: false,
           backgroundColor: Colors.transparent,
@@ -521,7 +522,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Widget floatingActionButton(DownloadManager dm) {
     return FloatingActionButton(
       onPressed: dm.isRunning ? null : downloadAll,
-      backgroundColor: Colors.blueAccent,
+      backgroundColor: AppTheme.accent,
       child: Icon(
         dm.isRunning ? Icons.downloading : Icons.download,
         color: Colors.white,
@@ -560,7 +561,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         0,
         0,
       ),
-      color: Color(0xFF0D1B2A),
+      color: AppTheme.background,
       elevation: 8,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       items: [

@@ -9,6 +9,7 @@ import 'package:timelyr/widgets/select_directory.dart';
 import '../services/notifications_settings.dart';
 import '../utils/app_storage.dart';
 import '../utils/permissions.dart';
+import 'package:timelyr/theme/app_theme.dart';
 
 class MoreScreen extends StatefulWidget {
   const MoreScreen({super.key});
@@ -46,7 +47,7 @@ class _MoreScreenState extends State<MoreScreen> {
         final openSettings = await showDialog<bool>(
           context: context,
           builder: (dialogContext) => AlertDialog(
-            backgroundColor: const Color(0xFF0D1B2A),
+            backgroundColor: AppTheme.background,
             title: const Text(
               'Permiso necesario',
               style: TextStyle(color: Colors.white),
@@ -121,7 +122,7 @@ class _MoreScreenState extends State<MoreScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF0D1B2A),
+      backgroundColor: AppTheme.background,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -173,8 +174,8 @@ class _MoreScreenState extends State<MoreScreen> {
             ),
             trailing: Switch(
               value: notificationsEnable,
-              activeThumbColor: Colors.blueAccent,
-              activeTrackColor: Colors.blueAccent.withValues(alpha: 0.25),
+              activeThumbColor: AppTheme.accent,
+              activeTrackColor: AppTheme.accent.withValues(alpha: 0.25),
               inactiveThumbColor: Colors.white70,
               inactiveTrackColor: Colors.white24,
               onChanged: (v) async {
@@ -210,8 +211,8 @@ class _MoreScreenState extends State<MoreScreen> {
             ),
             trailing: Switch(
               value: watcherEnabled,
-              activeThumbColor: Colors.blueAccent,
-              activeTrackColor: Colors.blueAccent.withValues(alpha: 0.25),
+              activeThumbColor: AppTheme.accent,
+              activeTrackColor: AppTheme.accent.withValues(alpha: 0.25),
               inactiveThumbColor: Colors.white70,
               inactiveTrackColor: Colors.white24,
               onChanged: (v) async {
@@ -300,7 +301,7 @@ class _LyricsRepairDialog extends StatelessWidget {
             : 'Reparando letras dañadas...';
 
         return AlertDialog(
-          backgroundColor: const Color(0xFF0D1B2A),
+          backgroundColor: AppTheme.background,
           title: Text(title, style: const TextStyle(color: Colors.white)),
           content: running
               ? Column(
@@ -311,7 +312,7 @@ class _LyricsRepairDialog extends StatelessWidget {
                       value: data.totalSongs > 0
                           ? data.scanned / data.totalSongs
                           : null,
-                      color: Colors.blueAccent,
+                      color: AppTheme.accent,
                       backgroundColor: Colors.white24,
                     ),
                     const SizedBox(height: 12),
