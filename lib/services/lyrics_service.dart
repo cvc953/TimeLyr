@@ -14,6 +14,59 @@ typedef LyricsRepairResult = ({
   int totalTtml,
 });
 
+/// Immutable snapshot of a lyrics repair run.
+class LyricsRepairProgress {
+  final int scanned;
+  final int totalSongs;
+  final int foundLrc;
+  final int foundTtml;
+  final int fixedLrc;
+  final int fixedTtml;
+  final String currentSong;
+  final bool finished;
+  final String? error;
+
+  const LyricsRepairProgress({
+    required this.scanned,
+    required this.totalSongs,
+    required this.foundLrc,
+    required this.foundTtml,
+    required this.fixedLrc,
+    required this.fixedTtml,
+    this.currentSong = '',
+    this.finished = false,
+    this.error,
+  });
+
+  int get found => foundLrc + foundTtml;
+
+  int get fixed => fixedLrc + fixedTtml;
+
+  LyricsRepairProgress copyWith({
+    int? scanned,
+    int? totalSongs,
+    int? foundLrc,
+    int? foundTtml,
+    int? fixedLrc,
+    int? fixedTtml,
+    String? currentSong,
+    bool? finished,
+    String? error,
+  }) {
+    return LyricsRepairProgress(
+      scanned: scanned ?? this.scanned,
+      totalSongs: totalSongs ?? this.totalSongs,
+      foundLrc: foundLrc ?? this.foundLrc,
+      foundTtml: foundTtml ?? this.foundTtml,
+      fixedLrc: fixedLrc ?? this.fixedLrc,
+      fixedTtml: fixedTtml ?? this.fixedTtml,
+      currentSong: currentSong ?? this.currentSong,
+      finished: finished ?? this.finished,
+      error: error ?? this.error,
+    );
+  }
+}
+
 class LyricsFetchResult {
   final String? lyrics;
   final LyricsFetchFailure? failure;
@@ -228,12 +281,41 @@ class LyricsService {
   /// vuelve a descargar. Devuelve cuántos se pudieron reparar de cada tipo.
   static Future<LyricsRepairResult> fixBadLyricsFiles(
     List<Song> songs, {
-    required void Function(int current, int total, String title) onProgress,
+    required void Function(LyricsRepairProgress progress) onProgress,
+    Future<bool> Function(String path, {int durationSeconds})? checkBadLrc,
+    Future<bool> Function(String path, {int durationSeconds})? checkBadTtml,
+    Future<void> Function(Song song, String lrcPath)? repairLrc,
+    Future<void> Function(Song song)? repairTtml,
   }) async {
+    final lrcChecker = checkBadLrc ?? isBadLrcFile;
+    final ttmlChecker = checkBadTtml ?? FileService.isBadTtmlFile;
+    final lrcRepairer = repairLrc ?? _redownloadLrcPreservingOnFailure;
+    final ttmlRepairer =
+        repairTtml ??
+        (Song song) async {
+          await FileService.saveTTMLForSong(song.path, song);
+        };
+
+    int scanned = 0;
+    int foundLrc = 0;
+    int foundTtml = 0;
     int fixedLrc = 0;
     int fixedTtml = 0;
-    int totalLrc = 0;
-    int totalTtml = 0;
+
+    void emit(String currentSong, {bool finished = false}) {
+      onProgress(
+        LyricsRepairProgress(
+          scanned: scanned,
+          totalSongs: songs.length,
+          foundLrc: foundLrc,
+          foundTtml: foundTtml,
+          fixedLrc: fixedLrc,
+          fixedTtml: fixedTtml,
+          currentSong: currentSong,
+          finished: finished,
+        ),
+      );
+    }
 
     for (int i = 0; i < songs.length; i++) {
       final song = songs[i];
@@ -241,49 +323,51 @@ class LyricsService {
       final lrcPath =
           '${file.parent.path}/${p.basenameWithoutExtension(file.path)}.lrc';
 
-      final badLrc = await isBadLrcFile(
+      final badLrc = await lrcChecker(
         lrcPath,
         durationSeconds: song.durationSeconds,
       );
-      final badTtml = await FileService.isBadTtmlFile(
+      final badTtml = await ttmlChecker(
         song.path,
         durationSeconds: song.durationSeconds,
       );
-      if (!badLrc && !badTtml) continue;
 
-      if (badLrc) totalLrc++;
-      if (badTtml) totalTtml++;
-      onProgress(i + 1, songs.length, song.title);
+      scanned = i + 1;
+      if (badLrc) foundLrc++;
+      if (badTtml) foundTtml++;
+      emit(song.title);
 
       if (badTtml) {
-        await FileService.saveTTMLForSong(song.path, song);
+        await ttmlRepairer(song);
+        if (!await ttmlChecker(
+          song.path,
+          durationSeconds: song.durationSeconds,
+        )) {
+          fixedTtml++;
+          emit(song.title);
+        }
       }
 
       if (badLrc) {
-        await _redownloadLrcPreservingOnFailure(song, lrcPath);
-      }
-
-      if (badLrc &&
-          !await isBadLrcFile(
-            lrcPath,
-            durationSeconds: song.durationSeconds,
-          )) {
-        fixedLrc++;
-      }
-      if (badTtml &&
-          !await FileService.isBadTtmlFile(
-            song.path,
-            durationSeconds: song.durationSeconds,
-          )) {
-        fixedTtml++;
+        await lrcRepairer(song, lrcPath);
+        if (!await lrcChecker(
+          lrcPath,
+          durationSeconds: song.durationSeconds,
+        )) {
+          fixedLrc++;
+          emit(song.title);
+        }
       }
     }
+
+    scanned = songs.length;
+    emit('', finished: true);
 
     return (
       fixedLrc: fixedLrc,
       fixedTtml: fixedTtml,
-      totalLrc: totalLrc,
-      totalTtml: totalTtml,
+      totalLrc: foundLrc,
+      totalTtml: foundTtml,
     );
   }
 

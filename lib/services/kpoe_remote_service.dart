@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
 
@@ -8,6 +9,10 @@ import 'package:timelyr/models/lyric_result.dart';
 
 class KpoeRemoteService {
   static final Set<String> _temporarilyDisabledBases = <String>{};
+
+  /// Upper bound for a single KPoE request so a stalled mirror cannot hang
+  /// the lyrics repair loop indefinitely.
+  static const Duration _requestTimeout = Duration(seconds: 10);
 
   /// Devuelve true si algún <p ...>...</p> no contiene <span> ni </span>.
   static bool hasParagraphWithoutAnySpan(String s) {
@@ -490,11 +495,16 @@ class KpoeRemoteService {
 
       for (final url in urls) {
         try {
-          final r = await http.get(url, headers: headers);
+          final r = await http.get(url, headers: headers).timeout(
+            _requestTimeout,
+          );
           print('Kpoe GET $url -> ${r.statusCode} (len=${r.body.length})');
           if (r.statusCode == 200 && r.body.isNotEmpty && r.body != '{}') {
             return r.body;
           }
+        } on TimeoutException {
+          print('Kpoe request timed out at $url; skipping base $normalizedBase');
+          break;
         } catch (e) {
           if (e is HandshakeException) {
             _temporarilyDisabledBases.add(normalizedBase);
