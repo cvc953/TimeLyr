@@ -2,10 +2,11 @@ import '../models/song.dart';
 import '../services/lrclib_service.dart';
 import 'file_service.dart';
 import '../models/lyric_result.dart';
+import '../utils/permissions.dart';
 import 'dart:io';
 import 'package:path/path.dart' as p;
 
-enum LyricsFetchFailure { notFound, network }
+enum LyricsFetchFailure { notFound, network, permissionDenied }
 
 typedef LyricsRepairResult = ({
   int fixedLrc,
@@ -22,6 +23,9 @@ class LyricsRepairProgress {
   final int foundTtml;
   final int fixedLrc;
   final int fixedTtml;
+  final int failedLrc;
+  final int failedTtml;
+  final String? lastFailure;
   final String currentSong;
   final bool finished;
   final String? error;
@@ -33,6 +37,9 @@ class LyricsRepairProgress {
     required this.foundTtml,
     required this.fixedLrc,
     required this.fixedTtml,
+    this.failedLrc = 0,
+    this.failedTtml = 0,
+    this.lastFailure,
     this.currentSong = '',
     this.finished = false,
     this.error,
@@ -42,6 +49,8 @@ class LyricsRepairProgress {
 
   int get fixed => fixedLrc + fixedTtml;
 
+  int get failed => failedLrc + failedTtml;
+
   LyricsRepairProgress copyWith({
     int? scanned,
     int? totalSongs,
@@ -49,6 +58,9 @@ class LyricsRepairProgress {
     int? foundTtml,
     int? fixedLrc,
     int? fixedTtml,
+    int? failedLrc,
+    int? failedTtml,
+    String? lastFailure,
     String? currentSong,
     bool? finished,
     String? error,
@@ -60,6 +72,9 @@ class LyricsRepairProgress {
       foundTtml: foundTtml ?? this.foundTtml,
       fixedLrc: fixedLrc ?? this.fixedLrc,
       fixedTtml: fixedTtml ?? this.fixedTtml,
+      failedLrc: failedLrc ?? this.failedLrc,
+      failedTtml: failedTtml ?? this.failedTtml,
+      lastFailure: lastFailure ?? this.lastFailure,
       currentSong: currentSong ?? this.currentSong,
       finished: finished ?? this.finished,
       error: error ?? this.error,
@@ -107,6 +122,13 @@ class LyricsSaveResult {
     failure: LyricsFetchFailure.network,
     message: message,
   );
+
+  static LyricsSaveResult permissionDenied(String message) =>
+      LyricsSaveResult._(
+        saved: false,
+        failure: LyricsFetchFailure.permissionDenied,
+        message: message,
+      );
 }
 
 class LyricsService {
@@ -169,7 +191,14 @@ class LyricsService {
     return saveResult.saved;
   }
 
+  static const String _permissionMessage =
+      'Sin permiso para escribir. Activá "Acceso a todos los archivos".';
+
   static Future<LyricsSaveResult> downloadAndSaveResult(Song song) async {
+    if (!await AppPermissions.hasStorageWriteAccess()) {
+      return LyricsSaveResult.permissionDenied(_permissionMessage);
+    }
+
     final fetchResult = await fetchLyricsResult(song);
     final lyrics = fetchResult.lyrics;
 
@@ -200,7 +229,15 @@ class LyricsService {
       return LyricsSaveResult.notFound();
     }
 
-    await FileService.saveLRC(song.path, lyrics, song);
+    try {
+      await FileService.saveLRC(song.path, lyrics, song);
+    } on FileSystemException catch (e) {
+      final errorCode = e.osError?.errorCode;
+      if (errorCode == 13 || errorCode == 1) {
+        return LyricsSaveResult.permissionDenied(_permissionMessage);
+      }
+      rethrow;
+    }
     // Intentar también descargar y guardar el TTML desde Lyrics+ junto al archivo
     try {
       await FileService.saveTTMLForSong(song.path, song);
@@ -242,10 +279,18 @@ class LyricsService {
     }
   }
 
-  static Future<bool> _redownloadLrcPreservingOnFailure(
+  /// Vuelve a descargar el LRC de una canción preservando el archivo anterior
+  /// si la reparación falla.
+  ///
+  /// Devuelve `null` si se reparó, o un motivo en español si falló.
+  static Future<String?> _redownloadLrcPreservingOnFailure(
     Song song,
     String lrcPath,
   ) async {
+    if (!await AppPermissions.hasStorageWriteAccess()) {
+      return _permissionMessage;
+    }
+
     final lrcFile = File(lrcPath);
     String? backup;
     try {
@@ -259,14 +304,34 @@ class LyricsService {
         await lrcFile.delete();
       }
       final result = await downloadAndSaveResult(song);
-      if (!result.saved) return false;
-      return await lrcFile.exists() &&
-          !await isBadLrcFile(
-            lrcPath,
-            durationSeconds: song.durationSeconds,
-          );
+      if (!result.saved) {
+        final message = result.message;
+        if (message != null && message.trim().isNotEmpty) {
+          return message;
+        }
+        if (result.failure == LyricsFetchFailure.notFound) {
+          return 'No se encontró letra en LRCLib.';
+        }
+        return 'No se pudo descargar la letra.';
+      }
+      if (!await lrcFile.exists()) {
+        return 'No se encontró una letra LRC válida en LRCLib.';
+      }
+      if (await isBadLrcFile(
+        lrcPath,
+        durationSeconds: song.durationSeconds,
+      )) {
+        return 'La letra descargada sigue siendo inválida.';
+      }
+      return null;
+    } on FileSystemException catch (e) {
+      final errorCode = e.osError?.errorCode;
+      if (errorCode == 13 || errorCode == 1) {
+        return _permissionMessage;
+      }
+      return 'No se pudo guardar la letra.';
     } catch (_) {
-      return false;
+      return 'No se pudo guardar la letra.';
     } finally {
       final exists = await lrcFile.exists();
       if (!exists && backup != null) {
@@ -279,13 +344,16 @@ class LyricsService {
 
   /// Escanea canciones de la biblioteca, detecta LRC y TTML dañados y los
   /// vuelve a descargar. Devuelve cuántos se pudieron reparar de cada tipo.
+  ///
+  /// [repairLrc] y [repairTtml] devuelven `null` al reparar, o un motivo en
+  /// español cuando fallan.
   static Future<LyricsRepairResult> fixBadLyricsFiles(
     List<Song> songs, {
     required void Function(LyricsRepairProgress progress) onProgress,
     Future<bool> Function(String path, {int durationSeconds})? checkBadLrc,
     Future<bool> Function(String path, {int durationSeconds})? checkBadTtml,
-    Future<void> Function(Song song, String lrcPath)? repairLrc,
-    Future<void> Function(Song song)? repairTtml,
+    Future<String?> Function(Song song, String lrcPath)? repairLrc,
+    Future<String?> Function(Song song)? repairTtml,
   }) async {
     final lrcChecker = checkBadLrc ?? isBadLrcFile;
     final ttmlChecker = checkBadTtml ?? FileService.isBadTtmlFile;
@@ -293,7 +361,13 @@ class LyricsService {
     final ttmlRepairer =
         repairTtml ??
         (Song song) async {
-          await FileService.saveTTMLForSong(song.path, song);
+          final result = await FileService.saveTTMLForSongResult(
+            song.path,
+            song,
+          );
+          return result.saved
+              ? null
+              : (result.message ?? 'No se pudo reparar el TTML.');
         };
 
     int scanned = 0;
@@ -301,6 +375,9 @@ class LyricsService {
     int foundTtml = 0;
     int fixedLrc = 0;
     int fixedTtml = 0;
+    int failedLrc = 0;
+    int failedTtml = 0;
+    String? lastFailure;
 
     void emit(String currentSong, {bool finished = false}) {
       onProgress(
@@ -311,6 +388,9 @@ class LyricsService {
           foundTtml: foundTtml,
           fixedLrc: fixedLrc,
           fixedTtml: fixedTtml,
+          failedLrc: failedLrc,
+          failedTtml: failedTtml,
+          lastFailure: lastFailure,
           currentSong: currentSong,
           finished: finished,
         ),
@@ -338,23 +418,43 @@ class LyricsService {
       emit(song.title);
 
       if (badTtml) {
-        await ttmlRepairer(song);
+        String? reason;
+        try {
+          reason = await ttmlRepairer(song);
+        } catch (_) {
+          reason = 'Error inesperado al reparar el TTML.';
+        }
         if (!await ttmlChecker(
           song.path,
           durationSeconds: song.durationSeconds,
         )) {
           fixedTtml++;
           emit(song.title);
+        } else {
+          failedTtml++;
+          lastFailure =
+              '${song.title}: ${reason ?? 'No se pudo reparar el TTML.'}';
+          emit(song.title);
         }
       }
 
       if (badLrc) {
-        await lrcRepairer(song, lrcPath);
+        String? reason;
+        try {
+          reason = await lrcRepairer(song, lrcPath);
+        } catch (_) {
+          reason = 'Error inesperado al reparar el LRC.';
+        }
         if (!await lrcChecker(
           lrcPath,
           durationSeconds: song.durationSeconds,
         )) {
           fixedLrc++;
+          emit(song.title);
+        } else {
+          failedLrc++;
+          lastFailure =
+              '${song.title}: ${reason ?? 'No se pudo reparar el LRC.'}';
           emit(song.title);
         }
       }

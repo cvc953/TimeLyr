@@ -241,7 +241,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
       if (!mounted) {
         return;
       }
-      final message = result.failure == LyricsFetchFailure.network
+      final message =
+          result.failure == LyricsFetchFailure.network ||
+              result.failure == LyricsFetchFailure.permissionDenied
           ? (result.message ??
                 "Error técnico al descargar letras. Verificá tu conexión e intentá de nuevo.")
           : "No se encontró letra para ${song.title}";

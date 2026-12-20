@@ -210,12 +210,8 @@ class KpoeRemoteService {
   }
 
   static const List<String> _kpoeServers = [
-    "https://lyricsplus.prjktla.my.id", //youly's server
-    "https://lyricsplus.atomix.one/", //meow's mirror
     "https://lyricsplus.binimum.org", //binimum's server
     "https://lyricsplus.prjktla.workers.dev", //ibra's cf worker
-    "https://lyricsplus-seven.vercel.app", //jigen's mirror
-    "https://lyrics-plus-backend.vercel.app", //ibra's vercel
   ];
 
   static String _normalizeBaseUrl(String baseUrl) {
