@@ -4,11 +4,16 @@ import 'package:flutter/material.dart';
 import 'package:timelyr/screens/search_screen.dart';
 import 'package:timelyr/utils/artwork_cache.dart';
 import '../models/song.dart';
+import '../models/lyric_result.dart';
 import '../services/lyrics_service.dart';
 import '../services/file_service.dart';
 import '../services/kpoe_remote_service.dart';
 import 'dart:typed_data';
 import 'package:path/path.dart' as p;
+import 'package:timelyr/theme/app_theme.dart';
+import 'package:timelyr/utils/artwork_accent.dart';
+import 'package:timelyr/utils/view_settings.dart';
+import 'package:timelyr/utils/lyrics_utils.dart';
 
 class LyricsViewer extends StatefulWidget {
   final Song song;
@@ -25,11 +30,40 @@ class _LyricsViewerState extends State<LyricsViewer> {
   bool downloading = false;
   Uint8List? artwork;
   bool noLyricsFound = false;
+  Color? _artAccent;
+  String? _syncLabel; // Word-synced / Line-synced / Plain text (Spanish)
+
+  static const String _wordSyncLabel = 'Sincronizada por palabra';
+  static const String _lineSyncLabel = 'Sincronizada por línea';
+  static const String _plainLabel = 'Texto plano';
+
+  /// The cover's color when "Accent from artwork" is on, else the app accent.
+  Color get _accent =>
+      (ViewSettings.artworkAccent.value ? _artAccent : null) ?? AppTheme.accent;
 
   @override
   void initState() {
     super.initState();
     loadLyrics();
+    _loadArtAccent();
+  }
+
+  Color get _syncColor => _syncLabel == _wordSyncLabel
+      ? Colors.greenAccent
+      : _syncLabel == _lineSyncLabel
+      ? Colors.amberAccent
+      : Colors.white54;
+
+  Future<void> _loadArtAccent() async {
+    if (!ViewSettings.artworkAccent.value) return;
+    try {
+      final bytes = await ArtworkCache.load(widget.song.path);
+      if (bytes == null) return;
+      final color = await ArtworkAccent.fromBytes(widget.song.path, bytes);
+      if (color != null && mounted) {
+        setState(() => _artAccent = color);
+      }
+    } catch (_) {}
   }
 
   Future<void> loadLyrics() async {
@@ -39,7 +73,14 @@ class _LyricsViewerState extends State<LyricsViewer> {
     final lrcPath = "${file.parent.path}/$filename.lrc";
 
     if (File(lrcPath).existsSync()) {
-      lyrics = await File(lrcPath).readAsString();
+      final raw = await File(lrcPath).readAsString();
+      final hasTtml = File("${file.parent.path}/$filename.ttml").existsSync();
+      _syncLabel = hasTtml || hasWordTags(raw)
+          ? _wordSyncLabel
+          : RegExp(r'\[\d+:\d{2}').hasMatch(raw)
+          ? _lineSyncLabel
+          : _plainLabel;
+      lyrics = cleanLyricsForDisplay(raw);
       // Intento de guardar/actualizar también el TTML desde Lyrics+
       try {
         FileService.saveTTMLForSong(widget.song.path, widget.song);
@@ -61,7 +102,8 @@ class _LyricsViewerState extends State<LyricsViewer> {
         )) {
           final lrc = KpoeRemoteService.convertTtmlToLrc(ttml);
           if (lrc.trim().isNotEmpty) {
-            lyrics = lrc;
+            lyrics = cleanLyricsForDisplay(lrc);
+            _syncLabel = _wordSyncLabel;
             setState(() => loading = false);
             return;
           }
@@ -72,6 +114,11 @@ class _LyricsViewerState extends State<LyricsViewer> {
     // Si no existe → intentar descargar
     final result = await LyricsService.fetchLyrics(widget.song);
 
+    _syncLabel = result == null
+        ? null
+        : isSynced(result)
+        ? _lineSyncLabel
+        : _plainLabel;
     lyrics = result;
     setState(() => loading = false);
   }
@@ -111,8 +158,12 @@ class _LyricsViewerState extends State<LyricsViewer> {
                       opacity: 0.35,
                     )
                   : null,
-              gradient: const LinearGradient(
-                colors: [Color(0xFF0D1B2A), Color(0xFF1B263B)],
+              gradient: LinearGradient(
+                colors: [
+                  AppTheme.background,
+                  Color.lerp(AppTheme.backgroundAlt, _accent, 0.22) ??
+                      AppTheme.backgroundAlt,
+                ],
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
               ),
@@ -237,6 +288,31 @@ class _LyricsViewerState extends State<LyricsViewer> {
                               color: Colors.white54,
                             ),
                           ),
+                          if (_syncLabel != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: _syncColor.withValues(alpha: 0.16),
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                    color: _syncColor.withValues(alpha: 0.45),
+                                  ),
+                                ),
+                                child: Text(
+                                  _syncLabel!,
+                                  style: TextStyle(
+                                    color: _syncColor,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -248,7 +324,7 @@ class _LyricsViewerState extends State<LyricsViewer> {
 
                 // Botón descagar letra si no existe LRC
                 downloading
-                    ? const CircularProgressIndicator(color: Colors.white)
+                    ? CircularProgressIndicator(color: _accent)
                     : //noLyricsFound,
                       ElevatedButton.icon(
                         onPressed: () async {
@@ -263,11 +339,13 @@ class _LyricsViewerState extends State<LyricsViewer> {
                               ),
                             ),
                           );
-                          if (result != null) {
+                          if (result is LyricResult) {
                             await LyricsService.saveManualResult(
                               widget.song,
                               result,
                             );
+                          }
+                          if (result != null) {
                             await loadLyrics();
                           }
                         },
@@ -277,7 +355,7 @@ class _LyricsViewerState extends State<LyricsViewer> {
                           style: TextStyle(color: Colors.white),
                         ),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.blueAccent,
+                          backgroundColor: _accent,
                         ),
                       ),
 
