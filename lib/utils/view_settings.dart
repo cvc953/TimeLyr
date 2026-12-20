@@ -3,8 +3,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// Small view options that screens listen to (More screen).
 class ViewSettings {
-  static const String _artworkAccentKey = 'artwork_accent_enabled';
-  static const String _statusTagsKey = 'status_tags_enabled';
+  static const String artworkAccentKey = 'artwork_accent_enabled';
+  static const String statusTagsKey = 'status_tags_enabled';
 
   /// Whether the lyrics screen takes its accent color from the album artwork.
   static final ValueNotifier<bool> artworkAccent = ValueNotifier<bool>(true);
@@ -15,8 +15,8 @@ class ViewSettings {
   static Future<void> load() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      artworkAccent.value = prefs.getBool(_artworkAccentKey) ?? true;
-      statusTags.value = prefs.getBool(_statusTagsKey) ?? true;
+      artworkAccent.value = prefs.getBool(artworkAccentKey) ?? true;
+      statusTags.value = prefs.getBool(statusTagsKey) ?? true;
     } catch (_) {}
   }
 
@@ -29,11 +29,11 @@ class ViewSettings {
 
   static Future<void> setArtworkAccent(bool enabled) async {
     artworkAccent.value = enabled;
-    await _saveBool(_artworkAccentKey, enabled);
+    await _saveBool(artworkAccentKey, enabled);
   }
 
   static Future<void> setStatusTags(bool enabled) async {
     statusTags.value = enabled;
-    await _saveBool(_statusTagsKey, enabled);
+    await _saveBool(statusTagsKey, enabled);
   }
 }

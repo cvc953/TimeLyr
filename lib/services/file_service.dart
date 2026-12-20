@@ -9,6 +9,7 @@ import 'package:timelyr/services/kpoe_remote_service.dart';
 import 'package:timelyr/services/local_isrc_reader.dart';
 import 'package:timelyr/services/lrc_red_service.dart';
 import '../utils/permissions.dart';
+import '../utils/ttml_miss_cache.dart';
 
 /// Motivo por el que un TTML no se pudo guardar.
 enum TtmlSaveFailure {
@@ -324,10 +325,39 @@ class FileService {
     }
   }
 
+  static bool _isDefinitiveTtmlMiss(TtmlSaveResult result) {
+    if (result.saved) return false;
+    switch (result.failure) {
+      case TtmlSaveFailure.notFound:
+      case TtmlSaveFailure.untimed:
+      case TtmlSaveFailure.timingMismatch:
+      case TtmlSaveFailure.invalidTtml:
+        return true;
+      case TtmlSaveFailure.permissionDenied:
+      case TtmlSaveFailure.network:
+      case TtmlSaveFailure.storage:
+      case null:
+        return false;
+    }
+  }
+
+  static Future<TtmlSaveResult> _finalizeTtmlResult(
+    String songPath,
+    TtmlSaveResult result,
+  ) async {
+    if (result.saved) {
+      await TtmlMissCache.clear(songPath);
+    } else if (_isDefinitiveTtmlMiss(result)) {
+      await TtmlMissCache.recordMiss(songPath);
+    }
+    return result;
+  }
+
   static Future<TtmlSaveResult> saveTTMLForSongResult(
     String songPath,
-    Song song,
-  ) async {
+    Song song, {
+    bool ignoreMissCache = false,
+  }) async {
     // Si ya hay un TTML válido, no hacer peticiones de red.
     if (await _hasValidTtml(songPath, song.durationSeconds)) {
       return const TtmlSaveResult.success();
@@ -342,12 +372,21 @@ class FileService {
       );
     }
 
+    // En segundo plano, no repetir búsquedas que ya fallaron definitivamente.
+    if (!ignoreMissCache && await TtmlMissCache.isMiss(songPath)) {
+      return const TtmlSaveResult.failure(
+        TtmlSaveFailure.notFound,
+        'No se encontró TTML en lrc.red ni en Lyrics+.',
+      );
+    }
+
     // Resolve an embedded ISRC once (cached) to fetch directly when available.
     final localIsrc = await LocalIsrcReader.read(songPath);
 
     // lrc.red es la fuente preferida de TTML.
     final lrcRed = await _trySaveLrcRedTtml(songPath, song, localIsrc);
     if (lrcRed.saved) {
+      await TtmlMissCache.clear(songPath);
       return const TtmlSaveResult.success();
     }
     final lrcRedFailure = lrcRed.failure;
@@ -368,11 +407,14 @@ class FileService {
     );
 
     if (ttml == null || ttml.trim().isEmpty) {
-      return lrcRedFailure ??
-          const TtmlSaveResult.failure(
-            TtmlSaveFailure.notFound,
-            'No se encontró TTML en lrc.red ni en Lyrics+.',
-          );
+      return _finalizeTtmlResult(
+        songPath,
+        lrcRedFailure ??
+            const TtmlSaveResult.failure(
+              TtmlSaveFailure.notFound,
+              'No se encontró TTML en lrc.red ni en Lyrics+.',
+            ),
+      );
     }
 
     final converted = KpoeRemoteService.convertKpoeJsonToTtml(
@@ -383,9 +425,12 @@ class FileService {
 
     if (!hasTtmlTiming(converted)) {
       print('Lyrics+ TTML rejected: no timing (${song.title})');
-      return const TtmlSaveResult.failure(
-        TtmlSaveFailure.untimed,
-        'La letra disponible no está sincronizada.',
+      return _finalizeTtmlResult(
+        songPath,
+        const TtmlSaveResult.failure(
+          TtmlSaveFailure.untimed,
+          'La letra disponible no está sincronizada.',
+        ),
       );
     }
 
@@ -394,13 +439,19 @@ class FileService {
         'Lyrics+ TTML rejected: timing does not match song duration '
         '(${song.title})',
       );
-      return const TtmlSaveResult.failure(
-        TtmlSaveFailure.timingMismatch,
-        'El TTML encontrado no coincide con la duración de la canción.',
+      return _finalizeTtmlResult(
+        songPath,
+        const TtmlSaveResult.failure(
+          TtmlSaveFailure.timingMismatch,
+          'El TTML encontrado no coincide con la duración de la canción.',
+        ),
       );
     }
 
-    return _saveTTMLContent(songPath, song, converted);
+    return _finalizeTtmlResult(
+      songPath,
+      await _saveTTMLContent(songPath, song, converted),
+    );
   }
 
   /// Intenta obtener y guardar el TTML desde lrc.red.
@@ -471,8 +522,16 @@ class FileService {
     }
   }
 
-  static Future<bool> saveTTMLForSong(String songPath, Song song) async =>
-      (await saveTTMLForSongResult(songPath, song)).saved;
+  static Future<bool> saveTTMLForSong(
+    String songPath,
+    Song song, {
+    bool ignoreMissCache = false,
+  }) async =>
+      (await saveTTMLForSongResult(
+        songPath,
+        song,
+        ignoreMissCache: ignoreMissCache,
+      )).saved;
 
   static Future<void> deleteTtmlForSong(String songPath) async {
     if (!await AppPermissions.hasStorageWriteAccess()) {

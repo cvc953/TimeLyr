@@ -401,7 +401,11 @@ class LyricsService {
     final lrcRepairer = repairLrc ?? _redownloadLrcPreservingOnFailure;
     final saveTtml =
         saveTtmlForRepair ??
-        (Song song) => FileService.saveTTMLForSongResult(song.path, song);
+        (Song song) => FileService.saveTTMLForSongResult(
+          song.path,
+          song,
+          ignoreMissCache: true,
+        );
     final fetchLrclib = fetchLrclibForFallback ?? fetchLyricsResult;
     final deleteTtml =
         deleteTtmlForRepair ??

@@ -392,7 +392,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
     bool saved = false;
     try {
-      saved = await FileService.saveTTMLForSong(song.path, song);
+      saved = await FileService.saveTTMLForSong(
+        song.path,
+        song,
+        ignoreMissCache: true,
+      );
     } catch (_) {
       saved = false;
     } finally {
@@ -548,7 +552,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
     // Para las canciones que ya tienen LRC, intentar descargar/guardar solo el TTML.
     try {
       final futures = listWithLrc.map((s) async {
-        final result = await FileService.saveTTMLForSong(s.path, s);
+        final result = await FileService.saveTTMLForSong(
+          s.path,
+          s,
+          ignoreMissCache: true,
+        );
         ttmlCompleted++;
         if (mounted && totalTtml > 0) {
           setState(() {
