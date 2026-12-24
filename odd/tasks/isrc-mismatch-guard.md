@@ -203,3 +203,4 @@ when remote metadata cannot confirm an ISRC.
 - `git diff --check` on the edited source/test files: clean.
 - Behavior: automatic `saveTTMLForSongResult` returns `isrcUnverified` before network when the local audio has no ISRC; KPoE v1 requests omit query ISRC (server no longer echoes it into metadata); KPoE payload requires strict `LocalIsrcReader.matches` (mismatch -> `isrcMismatch`, missing/unknown -> `isrcUnverified`) before writing. Manual save unchanged for unknown remote ISRC.
 - Limitation: live provider HTTP flows were not re-tested offline; covered by unit tests for strict matching, extraction, and no-write fail-closed behavior.
+- T8: work-unit commit `ca08253` (`fix(lyrics): require matching ISRC for automatic TTML`) on `feat/lrc-red-ttml`; unrelated dirty files and `.atl/` remain untouched.
