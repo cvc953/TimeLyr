@@ -306,10 +306,9 @@ class KpoeRemoteService {
     required String album,
     required String duration,
     bool useLegacyParamNames = false,
-    String isrc = '',
   }) {
     final normalizedBase = _normalizeBaseUrl(baseUrl);
-    final baseQuery = useLegacyParamNames
+    final qs = useLegacyParamNames
         ? 'artist_name=${Uri.encodeComponent(artist)}'
               '&track_name=${Uri.encodeComponent(title)}'
               '&album_name=${Uri.encodeComponent(album)}'
@@ -318,11 +317,6 @@ class KpoeRemoteService {
               '&artist=${Uri.encodeComponent(artist)}'
               '&album=${Uri.encodeComponent(album)}'
               '&duration=${Uri.encodeComponent(duration)}';
-    final trimmedIsrc = isrc.trim();
-    final isrcQuery = trimmedIsrc.isEmpty
-        ? ''
-        : '&isrc=${Uri.encodeComponent(trimmedIsrc)}';
-    final qs = '$baseQuery$isrcQuery';
 
     return Uri.parse(
       '$normalizedBase/v1/ttml/get?${qs.replaceAll('%20', '+')}',
@@ -535,7 +529,6 @@ class KpoeRemoteService {
     String? duration,
     String format = 'json',
     String? customBaseUrl,
-    String isrc = '',
   }) async {
     final safeArtist = (artist.isEmpty) ? "" : artist.trim();
     final safeTitle = (title.isEmpty) ? "" : title.trim();
@@ -566,7 +559,6 @@ class KpoeRemoteService {
           artist: safeArtist,
           album: safeAlbum,
           duration: safeDuration,
-          isrc: isrc,
         ),
         _buildGetUri(
           base,
@@ -575,7 +567,6 @@ class KpoeRemoteService {
           album: safeAlbum,
           duration: safeDuration,
           useLegacyParamNames: true,
-          isrc: isrc,
         ),
       ];
 

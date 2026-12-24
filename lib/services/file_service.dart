@@ -22,6 +22,7 @@ enum TtmlSaveFailure {
   invalidTtml,
   storage,
   isrcMismatch,
+  isrcUnverified,
 }
 
 /// Resultado estructurado de un intento de guardar un TTML.
@@ -244,6 +245,9 @@ class FileService {
   static const String _permissionMessage =
       'Sin permiso para escribir. Activá "Acceso a todos los archivos".';
 
+  static const String _isrcUnverifiedMessage =
+      'No se pudo verificar el ISRC de la canción; no se descargó la letra.';
+
   static Future<void> saveLRC(
     String songPath,
     String lyrics,
@@ -337,6 +341,7 @@ class FileService {
       case TtmlSaveFailure.timingMismatch:
       case TtmlSaveFailure.invalidTtml:
       case TtmlSaveFailure.isrcMismatch:
+      case TtmlSaveFailure.isrcUnverified:
         return true;
       case TtmlSaveFailure.permissionDenied:
       case TtmlSaveFailure.network:
@@ -387,6 +392,15 @@ class FileService {
 
     // Resolve an embedded ISRC once (cached) to fetch directly when available.
     final localIsrc = await LocalIsrcReader.read(songPath);
+    if (localIsrc.isEmpty) {
+      return _finalizeTtmlResult(
+        songPath,
+        const TtmlSaveResult.failure(
+          TtmlSaveFailure.isrcUnverified,
+          _isrcUnverifiedMessage,
+        ),
+      );
+    }
 
     // lrc.red es la fuente preferida de TTML.
     final lrcRed = await _trySaveLrcRedTtml(songPath, song, localIsrc);
@@ -402,6 +416,9 @@ class FileService {
     }
 
     // Fallback: Lyrics+ (KPoE).
+    // KPoE v1 echoes a query `isrc` into untrusted metadata for non-lrc.red
+    // results (e.g. QQ Music), so do not send the local ISRC here. Any KPoE
+    // result must still expose the same valid ISRC before it is accepted.
     final ttml = await KpoeRemoteService.fetchFromKpoe(
       song.title,
       song.artist,
@@ -409,7 +426,6 @@ class FileService {
       duration: song.durationSeconds <= 0
           ? ''
           : song.durationSeconds.toString(),
-      isrc: localIsrc,
     );
 
     if (ttml == null || ttml.trim().isEmpty) {
@@ -423,16 +439,24 @@ class FileService {
       );
     }
 
-    if (LocalIsrcReader.isMismatch(
-      localIsrc,
-      KpoeRemoteService.extractIsrc(ttml),
-    )) {
-      print('Lyrics+ TTML rejected: ISRC mismatch (${song.title})');
+    final remoteIsrc = KpoeRemoteService.extractIsrc(ttml);
+    if (!LocalIsrcReader.matches(localIsrc, remoteIsrc)) {
+      if (LocalIsrcReader.isMismatch(localIsrc, remoteIsrc)) {
+        print('Lyrics+ TTML rejected: ISRC mismatch (${song.title})');
+        return _finalizeTtmlResult(
+          songPath,
+          const TtmlSaveResult.failure(
+            TtmlSaveFailure.isrcMismatch,
+            'La letra encontrada pertenece a otra grabación (ISRC distinto).',
+          ),
+        );
+      }
+      print('Lyrics+ TTML rejected: ISRC unverified (${song.title})');
       return _finalizeTtmlResult(
         songPath,
         const TtmlSaveResult.failure(
-          TtmlSaveFailure.isrcMismatch,
-          'La letra encontrada pertenece a otra grabación (ISRC distinto).',
+          TtmlSaveFailure.isrcUnverified,
+          _isrcUnverifiedMessage,
         ),
       );
     }
