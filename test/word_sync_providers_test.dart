@@ -196,6 +196,67 @@ void main() {
     });
   });
 
+  group('KpoeRemoteService.extractIsrc', () {
+    test('extracts v1 selectedSongMetadata.songISRC', () {
+      const payload =
+          '{"processingTime":{"selectedSongMetadata":{"songISRC":"GBAYE9200070"}}}';
+      expect(KpoeRemoteService.extractIsrc(payload), 'GBAYE9200070');
+    });
+
+    test('extracts v2 metadata.sourceUrl /s/{isrc} path', () {
+      const payload =
+          '{"metadata":{"sourceUrl":"https://lrc.red/s/GBAYE9200070"}}';
+      expect(KpoeRemoteService.extractIsrc(payload), 'GBAYE9200070');
+    });
+
+    test('extracts ISRC from page/url values and normalizes', () {
+      final decoded = {
+        'metadata': {
+          'page': '/s/us-rc1-76-07839.ttml',
+        },
+      };
+      expect(KpoeRemoteService.extractIsrcFromJson(decoded), 'USRC17607839');
+    });
+
+    test('extracts case-insensitive known keys inside lists', () {
+      final decoded = {
+        'results': [
+          {'trackisrc': 'gbaye9200070'},
+        ],
+      };
+      expect(KpoeRemoteService.extractIsrcFromJson(decoded), 'GBAYE9200070');
+    });
+
+    test('returns empty for raw TTML, invalid or ISRC-less input', () {
+      expect(
+        KpoeRemoteService.extractIsrc(
+          '<tt xmlns="http://www.w3.org/ns/ttml"></tt>',
+        ),
+        '',
+      );
+      expect(KpoeRemoteService.extractIsrc(''), '');
+      expect(KpoeRemoteService.extractIsrc('not json'), '');
+      expect(KpoeRemoteService.extractIsrcFromJson(null), '');
+      expect(KpoeRemoteService.extractIsrcFromJson({'lyrics': []}), '');
+    });
+
+    test('WordSyncResult defaults isrc to empty and keeps a given ISRC', () {
+      const fallback = WordSyncResult(
+        source: 'LyricsPlus',
+        format: WordSyncFormat.elrc,
+        content: 'x',
+      );
+      const known = WordSyncResult(
+        source: 'LyricsPlus',
+        format: WordSyncFormat.elrc,
+        content: 'x',
+        isrc: 'GBAYE9200070',
+      );
+      expect(fallback.isrc, '');
+      expect(known.isrc, 'GBAYE9200070');
+    });
+  });
+
   group('FileService.saveManualTtml', () {
     late Directory tempDir;
     late Song song;
@@ -314,6 +375,74 @@ void main() {
       expect(await File(lrcPath).exists(), isFalse);
     });
 
+    test('rejects a known mismatched result ISRC and writes nothing', () async {
+      await File(
+        song.path,
+      ).writeAsBytes(_id3TagV23WithIsrc('USRC17607839'));
+
+      final res = await FileService.saveManualTtml(
+        song.path,
+        song,
+        const WordSyncResult(
+          source: 'lrc.red',
+          format: WordSyncFormat.ttml,
+          content: validRawTtml,
+          isrc: 'GBAYE9200070',
+        ),
+        permissionCheck: () async => true,
+      );
+
+      expect(res.saved, isFalse);
+      expect(res.failure, TtmlSaveFailure.isrcMismatch);
+      expect(await File(ttmlPath).exists(), isFalse);
+      expect(await File(lrcPath).exists(), isFalse);
+    });
+
+    test('accepts a matching normalized result ISRC', () async {
+      await File(
+        song.path,
+      ).writeAsBytes(_id3TagV23WithIsrc('USRC17607839'));
+
+      final res = await FileService.saveManualTtml(
+        song.path,
+        song,
+        const WordSyncResult(
+          source: 'lrc.red',
+          format: WordSyncFormat.ttml,
+          content: validRawTtml,
+          isrc: 'us-rc1-76-07839',
+        ),
+        permissionCheck: () async => true,
+      );
+
+      expect(res.saved, isTrue);
+      expect(res.failure, isNull);
+      expect(await File(ttmlPath).exists(), isTrue);
+      expect(await File(lrcPath).exists(), isFalse);
+    });
+
+    test('allows an unknown result ISRC when local ISRC is known', () async {
+      await File(
+        song.path,
+      ).writeAsBytes(_id3TagV23WithIsrc('USRC17607839'));
+
+      final res = await FileService.saveManualTtml(
+        song.path,
+        song,
+        const WordSyncResult(
+          source: 'lrc.red',
+          format: WordSyncFormat.ttml,
+          content: validRawTtml,
+        ),
+        permissionCheck: () async => true,
+      );
+
+      expect(res.saved, isTrue);
+      expect(res.failure, isNull);
+      expect(await File(ttmlPath).exists(), isTrue);
+      expect(await File(lrcPath).exists(), isFalse);
+    });
+
     test('saves raw TTML, clears miss cache, and never writes .lrc', () async {
       await TtmlMissCache.recordMiss(song.path);
       expect(await TtmlMissCache.isMiss(song.path), isTrue);
@@ -401,4 +530,39 @@ void main() {
       expect(await File(lrcPath).exists(), isFalse);
     });
   });
+}
+
+List<int> _asciiBytes(String value) => value.codeUnits;
+
+List<int> _synchsafeBytes(int value) => <int>[
+  (value >> 21) & 0x7f,
+  (value >> 14) & 0x7f,
+  (value >> 7) & 0x7f,
+  value & 0x7f,
+];
+
+List<int> _uint32beBytes(int value) => <int>[
+  (value >> 24) & 0xff,
+  (value >> 16) & 0xff,
+  (value >> 8) & 0xff,
+  value & 0xff,
+];
+
+List<int> _id3TagV23WithIsrc(String isrc) {
+  final payload = <int>[0x00, ..._asciiBytes(isrc), 0x00];
+  final frame = <int>[
+    ..._asciiBytes('TSRC'),
+    ..._uint32beBytes(payload.length),
+    0,
+    0,
+    ...payload,
+  ];
+  return <int>[
+    ..._asciiBytes('ID3'),
+    3,
+    0,
+    0,
+    ..._synchsafeBytes(frame.length),
+    ...frame,
+  ];
 }

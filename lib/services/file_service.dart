@@ -21,6 +21,7 @@ enum TtmlSaveFailure {
   network,
   invalidTtml,
   storage,
+  isrcMismatch,
 }
 
 /// Resultado estructurado de un intento de guardar un TTML.
@@ -335,6 +336,7 @@ class FileService {
       case TtmlSaveFailure.untimed:
       case TtmlSaveFailure.timingMismatch:
       case TtmlSaveFailure.invalidTtml:
+      case TtmlSaveFailure.isrcMismatch:
         return true;
       case TtmlSaveFailure.permissionDenied:
       case TtmlSaveFailure.network:
@@ -407,6 +409,7 @@ class FileService {
       duration: song.durationSeconds <= 0
           ? ''
           : song.durationSeconds.toString(),
+      isrc: localIsrc,
     );
 
     if (ttml == null || ttml.trim().isEmpty) {
@@ -417,6 +420,20 @@ class FileService {
               TtmlSaveFailure.notFound,
               'No se encontró TTML en lrc.red ni en Lyrics+.',
             ),
+      );
+    }
+
+    if (LocalIsrcReader.isMismatch(
+      localIsrc,
+      KpoeRemoteService.extractIsrc(ttml),
+    )) {
+      print('Lyrics+ TTML rejected: ISRC mismatch (${song.title})');
+      return _finalizeTtmlResult(
+        songPath,
+        const TtmlSaveResult.failure(
+          TtmlSaveFailure.isrcMismatch,
+          'La letra encontrada pertenece a otra grabación (ISRC distinto).',
+        ),
       );
     }
 
@@ -572,6 +589,14 @@ class FileService {
       return const TtmlSaveResult.failure(
         TtmlSaveFailure.permissionDenied,
         _permissionMessage,
+      );
+    }
+
+    final localIsrc = await LocalIsrcReader.read(songPath);
+    if (LocalIsrcReader.isMismatch(localIsrc, result.isrc)) {
+      return const TtmlSaveResult.failure(
+        TtmlSaveFailure.isrcMismatch,
+        'La letra seleccionada pertenece a otra grabación (ISRC distinto).',
       );
     }
 

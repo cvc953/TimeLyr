@@ -77,21 +77,15 @@ class _SearchScreenState extends State<SearchScreen> {
     });
 
     try {
-      // Solo usar la duración y el ISRC locales cuando coinciden con la canción.
-      final sameAsSong =
-          title == widget.initialTitle.trim() &&
-          artist == widget.initialArtist.trim();
-      final isrc = sameAsSong
-          ? await LocalIsrcReader.read(widget.song.path)
-          : '';
+      final localIsrc = await LocalIsrcReader.read(widget.song.path);
       final stats = WordSyncStats();
 
       final found = await FileService.searchWordSynced(
         title: title,
         artist: artist,
         album: album,
-        durationSeconds: sameAsSong ? widget.song.durationSeconds : 0,
-        isrc: isrc,
+        durationSeconds: widget.song.durationSeconds,
+        isrc: localIsrc,
         stats: stats,
       );
 

@@ -203,6 +203,7 @@ class LrcRedService {
     required String artist,
     String album = '',
     int durationSeconds = 0,
+    String isrc = '',
   }) {
     LrcRedTrack? best;
     var bestScore = double.negativeInfinity;
@@ -214,6 +215,7 @@ class LrcRedService {
         artist: artist,
         album: album,
         durationSeconds: durationSeconds,
+        isrc: isrc,
       );
       if (score > bestScore) {
         bestScore = score;
@@ -232,7 +234,14 @@ class LrcRedService {
     required String artist,
     String album = '',
     int durationSeconds = 0,
+    String isrc = '',
   }) {
+    final expectedIsrc = LocalIsrcReader.normalize(isrc);
+    if (expectedIsrc.isNotEmpty &&
+        LocalIsrcReader.normalize(track.isrc) != expectedIsrc) {
+      return 0;
+    }
+
     final normalizedTitle = _normalizeText(title);
     final normalizedArtist = _normalizeText(artist);
     final candidateTitle = _normalizeText(track.title);
@@ -272,6 +281,7 @@ class LrcRedService {
     required String artist,
     String album = '',
     int durationSeconds = 0,
+    String isrc = '',
   }) async {
     final tracks = await search(title: title, artist: artist, album: album);
     if (tracks.isEmpty) return null;
@@ -282,6 +292,7 @@ class LrcRedService {
       artist: artist,
       album: album,
       durationSeconds: durationSeconds,
+      isrc: isrc,
     );
   }
 
@@ -338,6 +349,7 @@ class LrcRedService {
     if (localIsrc.isNotEmpty) {
       final direct = await fetchTtml(localIsrc);
       if (direct != null && direct.trim().isNotEmpty) return direct;
+      return null;
     }
 
     final best = await findBest(

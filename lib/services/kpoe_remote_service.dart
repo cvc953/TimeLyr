@@ -7,6 +7,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:timelyr/models/lyric_result.dart';
 
+import 'local_isrc_reader.dart';
+
 class KpoeRemoteService {
   static final Set<String> _temporarilyDisabledBases = <String>{};
 
@@ -218,6 +220,85 @@ class KpoeRemoteService {
     return baseUrl.replaceAll(RegExp(r'/+$'), '');
   }
 
+  static const int _maxIsrcScanDepth = 6;
+  static const int _maxIsrcScanNodes = 200;
+  static const Set<String> _isrcKeys = <String>{
+    'isrc',
+    'songisrc',
+    'song_isrc',
+    'trackisrc',
+  };
+
+  /// Extracts and normalizes an ISRC from a raw KPoE JSON payload, or `''`.
+  ///
+  /// Raw XML/TTML payloads and invalid JSON return `''`.
+  static String extractIsrc(String payload) {
+    final trimmed = payload.trim();
+    if (trimmed.isEmpty || trimmed.startsWith('<')) return '';
+    dynamic decoded;
+    try {
+      decoded = json.decode(trimmed);
+    } catch (_) {
+      return '';
+    }
+    return extractIsrcFromJson(decoded);
+  }
+
+  /// Bounded recursive scan of decoded KPoE JSON for a known ISRC key or a
+  /// `/s/{isrc}` URL/page path. Returns the first normalized ISRC or `''`.
+  static String extractIsrcFromJson(dynamic decoded) {
+    var visited = 0;
+    var stopped = false;
+
+    String? scan(dynamic node, int depth) {
+      if (stopped || depth > _maxIsrcScanDepth) return null;
+      if (visited >= _maxIsrcScanNodes) {
+        stopped = true;
+        return null;
+      }
+      visited++;
+
+      if (node is Map) {
+        for (final entry in node.entries) {
+          final key = entry.key.toString().toLowerCase();
+          final value = entry.value;
+          if (_isrcKeys.contains(key) && value != null) {
+            final isrc = LocalIsrcReader.normalize(value.toString());
+            if (isrc.isNotEmpty) return isrc;
+          }
+          if (value is String) {
+            final isrc = _extractIsrcFromPath(value);
+            if (isrc.isNotEmpty) return isrc;
+          } else {
+            final found = scan(value, depth + 1);
+            if (found != null) return found;
+          }
+        }
+        return null;
+      }
+
+      if (node is List) {
+        for (final item in node) {
+          final found = scan(item, depth + 1);
+          if (found != null) return found;
+        }
+      }
+      return null;
+    }
+
+    return scan(decoded, 0) ?? '';
+  }
+
+  static String _extractIsrcFromPath(String value) {
+    final text = value.trim();
+    final marker = text.indexOf('/s/');
+    if (marker < 0) return '';
+    var segment = text.substring(marker + 3);
+    final cut = RegExp(r'[/?#.]').firstMatch(segment);
+    if (cut != null) segment = segment.substring(0, cut.start);
+    return LocalIsrcReader.normalize(segment);
+  }
+
   static Uri _buildGetUri(
     String baseUrl, {
     required String title,
@@ -225,9 +306,10 @@ class KpoeRemoteService {
     required String album,
     required String duration,
     bool useLegacyParamNames = false,
+    String isrc = '',
   }) {
     final normalizedBase = _normalizeBaseUrl(baseUrl);
-    final qs = useLegacyParamNames
+    final baseQuery = useLegacyParamNames
         ? 'artist_name=${Uri.encodeComponent(artist)}'
               '&track_name=${Uri.encodeComponent(title)}'
               '&album_name=${Uri.encodeComponent(album)}'
@@ -236,6 +318,11 @@ class KpoeRemoteService {
               '&artist=${Uri.encodeComponent(artist)}'
               '&album=${Uri.encodeComponent(album)}'
               '&duration=${Uri.encodeComponent(duration)}';
+    final trimmedIsrc = isrc.trim();
+    final isrcQuery = trimmedIsrc.isEmpty
+        ? ''
+        : '&isrc=${Uri.encodeComponent(trimmedIsrc)}';
+    final qs = '$baseQuery$isrcQuery';
 
     return Uri.parse(
       '$normalizedBase/v1/ttml/get?${qs.replaceAll('%20', '+')}',
@@ -448,6 +535,7 @@ class KpoeRemoteService {
     String? duration,
     String format = 'json',
     String? customBaseUrl,
+    String isrc = '',
   }) async {
     final safeArtist = (artist.isEmpty) ? "" : artist.trim();
     final safeTitle = (title.isEmpty) ? "" : title.trim();
@@ -478,6 +566,7 @@ class KpoeRemoteService {
           artist: safeArtist,
           album: safeAlbum,
           duration: safeDuration,
+          isrc: isrc,
         ),
         _buildGetUri(
           base,
@@ -486,6 +575,7 @@ class KpoeRemoteService {
           album: safeAlbum,
           duration: safeDuration,
           useLegacyParamNames: true,
+          isrc: isrc,
         ),
       ];
 
