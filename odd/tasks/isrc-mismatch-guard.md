@@ -98,6 +98,9 @@ when remote metadata cannot confirm an ISRC.
   (implementation + focused tests).
 - T1-T4 implemented by one delegated writer on `feat/lrc-red-ttml`; parent
   inspected the diff, re-ran focused tests, and recorded evidence.
+- T5: work-unit commit `d76d767` (`fix(lyrics): reject downloads when
+  ISRC mismatches`) on `feat/lrc-red-ttml`; unrelated dirty files and `.atl/`
+  left untouched.
 - Actual authored changed lines (implementation + tests): 487
   (+3/-9 `search_screen.dart`, +25 `file_service.dart`, +91/-1
   `kpoe_remote_service.dart`, +10 `local_isrc_reader.dart`, +12
@@ -134,6 +137,14 @@ when remote metadata cannot confirm an ISRC.
   always sends the song's ISRC and duration; `saveManualTtml` rejects matched
   results carrying another ISRC before writing, and `isrcMismatch` records as
   a definitive miss.
+- Native review preflight on the committed candidate: risk `medium`, 10
+  files / 626 changed lines, consent offered for this candidate. The human
+  selected the decline choice (`declined_this_candidate`): no review lineage or
+  record was created. RDD assessment over `9aa4ea0..d76d767` reported
+  `review_due: true` (`slice_budget_reached`), but the candidate-scoped
+  decline routes verification through the ordinary tier. Medium tier requires
+  writer self-verification plus the parent spot check, both observed above;
+  delivery stays under ordinary repository policy.
 - Not integration-tested offline: live KPoE query-string propagation and live
   word-sync provider HTTP flows; covered by unit tests for extraction,
   scoring, and save guards plus compilation.
