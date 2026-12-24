@@ -41,6 +41,16 @@ class LocalIsrcReader {
   }
 
   /// True only when both [expected] and [candidate] normalize to valid
+  /// non-empty ISRCs and they are equal.
+  static bool matches(String expected, String candidate) {
+    final expectedIsrc = normalize(expected);
+    if (expectedIsrc.isEmpty) return false;
+    final candidateIsrc = normalize(candidate);
+    if (candidateIsrc.isEmpty) return false;
+    return expectedIsrc == candidateIsrc;
+  }
+
+  /// True only when both [expected] and [candidate] normalize to valid
   /// non-empty ISRCs and they differ. Unknown/empty ISRC is never a mismatch.
   static bool isMismatch(String expected, String candidate) {
     final expectedIsrc = normalize(expected);

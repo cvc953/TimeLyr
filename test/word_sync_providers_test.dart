@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timelyr/models/song.dart';
 import 'package:timelyr/services/file_service.dart';
 import 'package:timelyr/services/kpoe_remote_service.dart';
+import 'package:timelyr/services/local_isrc_reader.dart';
 import 'package:timelyr/services/word_sync_providers.dart';
 import 'package:timelyr/utils/ttml_miss_cache.dart';
 
@@ -197,6 +198,16 @@ void main() {
   });
 
   group('KpoeRemoteService.extractIsrc', () {
+    test('QQ Music v1 payload without genuine ISRC does not match local ISRC', () {
+      const payload =
+          '{"processingTime":{"selectedSongMetadata":{"title":"Till I Collapse","artist":"Eminem"}}}';
+      expect(KpoeRemoteService.extractIsrc(payload), '');
+      expect(
+        LocalIsrcReader.matches('USIR10211066', ''),
+        isFalse,
+      );
+    });
+
     test('extracts v1 selectedSongMetadata.songISRC', () {
       const payload =
           '{"processingTime":{"selectedSongMetadata":{"songISRC":"GBAYE9200070"}}}';
@@ -254,6 +265,49 @@ void main() {
       );
       expect(fallback.isrc, '');
       expect(known.isrc, 'GBAYE9200070');
+    });
+  });
+
+  group('FileService.saveTTMLForSongResult', () {
+    late Directory tempDir;
+    late String songPath;
+    late Song song;
+    late String ttmlPath;
+    late String lrcPath;
+
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({});
+      tempDir = await Directory.systemTemp.createTemp('timelyr_auto_ttml_');
+      songPath = '${tempDir.path}/track.mp3';
+      await File(songPath).writeAsString('');
+      song = Song(
+        path: songPath,
+        title: 'Track',
+        artist: 'Artist',
+        album: 'Album',
+        durationSeconds: 120,
+      );
+      ttmlPath = '${tempDir.path}/track.ttml';
+      lrcPath = '${tempDir.path}/track.lrc';
+    });
+
+    tearDown(() async {
+      if (await tempDir.exists()) {
+        await tempDir.delete(recursive: true);
+      }
+    });
+
+    test('fails closed with isrcUnverified when local audio has no ISRC', () async {
+      final res = await FileService.saveTTMLForSongResult(
+        songPath,
+        song,
+        ignoreMissCache: true,
+      );
+
+      expect(res.saved, isFalse);
+      expect(res.failure, TtmlSaveFailure.isrcUnverified);
+      expect(await File(ttmlPath).exists(), isFalse);
+      expect(await File(lrcPath).exists(), isFalse);
     });
   });
 

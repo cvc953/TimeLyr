@@ -148,3 +148,58 @@ when remote metadata cannot confirm an ISRC.
 - Not integration-tested offline: live KPoE query-string propagation and live
   word-sync provider HTTP flows; covered by unit tests for extraction,
   scoring, and save guards plus compilation.
+
+## Follow-up 2026-12-23: automatic TTML requires a positive ISRC match
+
+### New finding
+
+- Live KPoE v1 check for "Till I Collapse" showed
+  `processingTime.selectedSongMetadata.songISRC` echoes the query `isrc` for
+  QQ Music results (same TTML with fake `USZZZ9999999`), while QQ Music
+  metadata has no ISRC when the parameter is omitted. lrc.red direct
+  `/s/USIR10211066.ttml` returns 404.
+- Therefore the previous known-mismatch rule let an automatic TTML download
+  proceed when the provider echoed the local ISRC or exposed no ISRC. The
+  requested rule is stricter: automatic TTML downloads only with a verified
+  matching ISRC; otherwise write nothing.
+
+### Follow-up tasks
+
+- [x] T6 Add `LocalIsrcReader.matches` (true only for two valid equal ISRCs)
+  and make automatic `FileService.saveTTMLForSongResult` fail closed:
+  require a local ISRC, reject KPoE results without a matching ISRC, and stop
+  sending the local ISRC to KPoE v1 because the server copies it into
+  untrusted metadata. Manual save keeps known-mismatch rejection.
+- [x] T7 Add focused regression tests (TDD RED then GREEN) for strict match
+  and automatic no-download behavior.
+- [x] T8 Run focused checks, analyzer, full suite, update evidence, and commit
+  the follow-up work unit.
+
+### Follow-up route and scope
+
+- Delegated direct: bounded writer for `lib/services/local_isrc_reader.dart`,
+  `lib/services/file_service.dart`, `lib/services/kpoe_remote_service.dart`
+  (comment/param contract only if needed), `test/local_isrc_reader_test.dart`,
+  and `test/word_sync_providers_test.dart` (or a focused new test).
+- Forecast: ~120 authored changed lines including tests.
+- Acceptance:
+  - Automatic TTML with local ISRC `USIR10211066` and a QQ Music payload
+    lacking genuine ISRC writes nothing.
+  - Automatic TTML with missing local ISRC writes nothing and makes no request.
+  - Automatic TTML with an echoed/unknown ISRC never counts as a match.
+  - Matching lrc.red direct ISRC path and manual known-mismatch guard keep
+    their behavior; unknown remote ISRC stays allowed for manual selection.
+  - `.lrc` writes stay LRCLib-only; unrelated dirty files stay untouched.
+
+### Follow-up evidence
+
+- TDD RED: `flutter test --no-pub test/local_isrc_reader_test.dart test/word_sync_providers_test.dart` failed against the missing `LocalIsrcReader.matches` and `TtmlSaveFailure.isrcUnverified` APIs: `+0 -2: Some tests failed.`
+- TDD GREEN / focused verification: `flutter test --no-pub test/local_isrc_reader_test.dart test/word_sync_providers_test.dart test/ttml_timing_test.dart test/lyrics_repair_test.dart` -> `+63: All tests passed!`.
+- Parent spot check: same focused command -> `+63: All tests passed!`.
+- Analyzer:
+  `flutter analyze --no-pub lib/services/local_isrc_reader.dart lib/services/kpoe_remote_service.dart lib/services/file_service.dart test/local_isrc_reader_test.dart test/word_sync_providers_test.dart`
+  -> 27 pre-existing `info` issues only; no errors/warnings.
+- Full suite: `flutter test --no-pub` -> `+111 -3`; only the known pre-existing failures (`kpoe_remote_service_format_test.dart` x2 and `widget_test.dart` counter smoke test).
+- `git diff --check` on the edited source/test files: clean.
+- Behavior: automatic `saveTTMLForSongResult` returns `isrcUnverified` before network when the local audio has no ISRC; KPoE v1 requests omit query ISRC (server no longer echoes it into metadata); KPoE payload requires strict `LocalIsrcReader.matches` (mismatch -> `isrcMismatch`, missing/unknown -> `isrcUnverified`) before writing. Manual save unchanged for unknown remote ISRC.
+- Limitation: live provider HTTP flows were not re-tested offline; covered by unit tests for strict matching, extraction, and no-write fail-closed behavior.

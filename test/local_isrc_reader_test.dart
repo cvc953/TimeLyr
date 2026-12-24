@@ -81,6 +81,48 @@ void main() {
     });
   });
 
+  group('matches', () {
+    test('is true for normalized equal valid ISRCs', () {
+      expect(
+        LocalIsrcReader.matches('USRC17607839', 'USRC17607839'),
+        isTrue,
+      );
+      expect(
+        LocalIsrcReader.matches('us-rc1-76-07839', '  USRC17607839 '),
+        isTrue,
+      );
+    });
+
+    test('is false when either ISRC is empty or invalid', () {
+      expect(LocalIsrcReader.matches('', ''), isFalse);
+      expect(LocalIsrcReader.matches('USRC17607839', ''), isFalse);
+      expect(LocalIsrcReader.matches('', 'USRC17607839'), isFalse);
+      expect(
+        LocalIsrcReader.matches('not-an-isrc', 'USRC17607839'),
+        isFalse,
+      );
+      expect(
+        LocalIsrcReader.matches('USRC17607839', 'not-an-isrc'),
+        isFalse,
+      );
+      expect(
+        LocalIsrcReader.matches('not-an-isrc', 'not-an-isrc'),
+        isFalse,
+      );
+    });
+
+    test('is false for differing valid ISRCs', () {
+      expect(
+        LocalIsrcReader.matches('USRC17607839', 'GBAYE9200070'),
+        isFalse,
+      );
+      expect(
+        LocalIsrcReader.matches('us-rc1-76-07839', 'gbaye9200070'),
+        isFalse,
+      );
+    });
+  });
+
   group('ID3v2', () {
     test('reads TSRC from an ID3v2.3 tag and skips other frames', () async {
       final artwork = _id3FrameV23('APIC', List<int>.filled(300, 0x7f));
