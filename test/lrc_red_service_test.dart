@@ -284,5 +284,109 @@ void main() {
       expect(await LrcRedService.getTrack('not-an-isrc'), isNull);
       expect(await LrcRedService.fetchTtml('not-an-isrc'), isNull);
     });
+
+    const expectedIsrc = 'USRC17607839';
+    const otherIsrc = 'GBAYE9200070';
+    const matchingTrack = LrcRedTrack(
+      isrc: 'us-rc1-76-07839',
+      title: 'Creep',
+      artist: 'Radiohead',
+      album: 'Pablo Honey',
+      durationSeconds: 238,
+    );
+    const otherTrack = LrcRedTrack(
+      isrc: otherIsrc,
+      title: 'Creep',
+      artist: 'Radiohead',
+      album: 'Pablo Honey',
+      durationSeconds: 238,
+    );
+    const missingIsrcTrack = LrcRedTrack(
+      isrc: '',
+      title: 'Creep',
+      artist: 'Radiohead',
+      album: 'Pablo Honey',
+      durationSeconds: 238,
+    );
+
+    test('rejects a different ISRC even when metadata matches', () {
+      expect(
+        LrcRedService.scoreTrack(
+          otherTrack,
+          title: 'Creep',
+          artist: 'Radiohead',
+          album: 'Pablo Honey',
+          durationSeconds: 238,
+          isrc: expectedIsrc,
+        ),
+        0,
+      );
+      final best = LrcRedService.selectBest(
+        [otherTrack],
+        title: 'Creep',
+        artist: 'Radiohead',
+        album: 'Pablo Honey',
+        durationSeconds: 238,
+        isrc: expectedIsrc,
+      );
+      expect(best, isNull);
+    });
+
+    test('rejects a missing candidate ISRC when expected ISRC is known', () {
+      expect(
+        LrcRedService.scoreTrack(
+          missingIsrcTrack,
+          title: 'Creep',
+          artist: 'Radiohead',
+          album: 'Pablo Honey',
+          durationSeconds: 238,
+          isrc: expectedIsrc,
+        ),
+        0,
+      );
+    });
+
+    test('accepts a matching normalized ISRC', () {
+      final score = LrcRedService.scoreTrack(
+        matchingTrack,
+        title: 'Creep',
+        artist: 'Radiohead',
+        album: 'Pablo Honey',
+        durationSeconds: 238,
+        isrc: expectedIsrc,
+      );
+      expect(score, greaterThanOrEqualTo(0.9));
+
+      final best = LrcRedService.selectBest(
+        [otherTrack, matchingTrack],
+        title: 'Creep',
+        artist: 'Radiohead',
+        album: 'Pablo Honey',
+        durationSeconds: 238,
+        isrc: expectedIsrc,
+      );
+      expect(best, isNotNull);
+      expect(best!.isrc, 'us-rc1-76-07839');
+    });
+
+    test('keeps existing scoring when no expected ISRC is provided', () {
+      final score = LrcRedService.scoreTrack(
+        otherTrack,
+        title: 'Creep',
+        artist: 'Radiohead',
+        album: 'Pablo Honey',
+        durationSeconds: 238,
+      );
+      expect(score, greaterThanOrEqualTo(0.9));
+
+      final best = LrcRedService.selectBest(
+        [otherTrack],
+        title: 'Creep',
+        artist: 'Radiohead',
+        durationSeconds: 238,
+      );
+      expect(best, isNotNull);
+      expect(best!.isrc, otherIsrc);
+    });
   });
 }

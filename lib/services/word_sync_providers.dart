@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:timelyr/services/kpoe_remote_service.dart';
+import 'package:timelyr/services/local_isrc_reader.dart';
 import 'package:timelyr/services/lrc_red_service.dart';
 import 'package:timelyr/utils/lyrics_utils.dart' as lyrics_utils;
 
@@ -16,11 +17,13 @@ class WordSyncResult {
   final String source;
   final WordSyncFormat format;
   final String content;
+  final String isrc;
 
   const WordSyncResult({
     required this.source,
     required this.format,
     required this.content,
+    this.isrc = '',
   });
 }
 
@@ -227,12 +230,16 @@ class WordSyncProviders {
           stats.reachedServer = true;
         }
         if (r.statusCode != 200) continue;
-        final elrc = kpoeJsonToElrc(jsonDecode(utf8.decode(r.bodyBytes)));
+        final decodedJson = jsonDecode(utf8.decode(r.bodyBytes));
+        final remoteIsrc = KpoeRemoteService.extractIsrcFromJson(decodedJson);
+        if (LocalIsrcReader.isMismatch(q.isrc, remoteIsrc)) continue;
+        final elrc = kpoeJsonToElrc(decodedJson);
         if (elrc != null) {
           return WordSyncResult(
             source: 'LyricsPlus',
             format: WordSyncFormat.elrc,
             content: elrc,
+            isrc: remoteIsrc,
           );
         }
       } catch (_) {
@@ -565,16 +572,20 @@ class WordSyncProviders {
     required bool tryIsrc,
   }) async {
     try {
-      if (tryIsrc && q.isrc.trim().isNotEmpty) {
-        final direct = await LrcRedService.fetchTtml(q.isrc);
+      final expectedIsrc = LocalIsrcReader.normalize(q.isrc);
+      if (expectedIsrc.isNotEmpty) {
+        if (!tryIsrc) return null;
+        final direct = await LrcRedService.fetchTtml(expectedIsrc);
         stats.reachedServer = true;
         if (direct != null && direct.contains('<tt')) {
           return WordSyncResult(
             source: 'lrc.red',
             format: WordSyncFormat.ttml,
             content: direct,
+            isrc: expectedIsrc,
           );
         }
+        return null;
       }
 
       final tracks = await LrcRedService.search(
@@ -601,6 +612,7 @@ class WordSyncProviders {
         source: 'lrc.red',
         format: WordSyncFormat.ttml,
         content: ttml,
+        isrc: best.isrc,
       );
     } on LrcRedNetworkException {
       return null;
@@ -634,13 +646,18 @@ class WordSyncProviders {
       if (r.statusCode != 200) return null;
 
       var text = utf8.decode(r.bodyBytes).trim();
+      var remoteIsrc = '';
       if (text.startsWith('"')) {
         final decoded = jsonDecode(text);
         if (decoded is String) text = decoded;
+        if (decoded is Map) {
+          remoteIsrc = KpoeRemoteService.extractIsrcFromJson(decoded);
+        }
       } else if (text.startsWith('{')) {
         final decoded = jsonDecode(text);
         text = '';
         if (decoded is Map) {
+          remoteIsrc = KpoeRemoteService.extractIsrcFromJson(decoded);
           for (final key in const ['lyrics', 'lrc', 'text']) {
             final value = decoded[key];
             if (value is String && value.trim().isNotEmpty) {
@@ -650,12 +667,14 @@ class WordSyncProviders {
           }
         }
       }
+      if (LocalIsrcReader.isMismatch(q.isrc, remoteIsrc)) return null;
       text = text.trim();
       if (!hasWordTags(text)) return null;
       return WordSyncResult(
         source: 'Musixmatch',
         format: WordSyncFormat.elrc,
         content: text,
+        isrc: remoteIsrc,
       );
     } catch (_) {
       return null;
@@ -685,12 +704,17 @@ class WordSyncProviders {
       // Without an API key this service only answers songs it already has.
       if (r.statusCode != 200) return null;
       final decoded = jsonDecode(utf8.decode(r.bodyBytes));
+      final remoteIsrc = decoded is Map
+          ? KpoeRemoteService.extractIsrcFromJson(decoded)
+          : '';
+      if (LocalIsrcReader.isMismatch(q.isrc, remoteIsrc)) return null;
       final ttml = decoded is Map ? (decoded['ttml'] ?? '').toString() : '';
       if (!ttml.contains('<tt')) return null;
       return WordSyncResult(
         source: 'BetterLyrics',
         format: WordSyncFormat.ttml,
         content: ttml,
+        isrc: remoteIsrc,
       );
     } catch (_) {
       return null;
