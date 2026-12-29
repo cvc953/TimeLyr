@@ -74,6 +74,11 @@ jobs:
         run: |
           grep -E "(Error|error):" build.log | head -20 | while IFS= read -r line; do echo "::error::${line}"; done || true
 
+      - name: Extract release notes
+        env:
+          VERSION: ${{ inputs.version }}
+        run: bash .github/scripts/extract_release_notes.sh "$VERSION" release/release_notes.md
+
       - name: Publish release
         uses: ncipollo/release-action@v1
         with:
@@ -81,6 +86,7 @@ jobs:
           tag: v${{ inputs.version }}
           commit: ${{ github.sha }}
           name: TimeLyr v${{ inputs.version }}
+          bodyFile: release/release_notes.md
+          prerelease: ${{ contains(inputs.version, '-') }}
           allowUpdates: true
-          generateReleaseNotes: true
           token: ${{ secrets.GITHUB_TOKEN }}
