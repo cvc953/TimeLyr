@@ -44,7 +44,7 @@ following the same release-notes approach used by LocalPlayer.
 - [x] T3 Update both workflows to call the extractor and use the resulting body
   file for the GitHub Release.
 - [x] T4 Validate extraction, shell syntax, workflow YAML, and diff checks.
-- [ ] T5 Work-unit commit on `feat/lrc-red-ttml`.
+- [x] T5 Work-unit commit on `feat/lrc-red-ttml` (`24a25c9`).
 
 ## Route
 
@@ -98,3 +98,17 @@ following the same release-notes approach used by LocalPlayer.
   - `yq eval '.'` on both workflow YAML files: passed.
   - `git diff --check` on the edited files: clean.
   - Unrelated dirty files and `.atl/` were left untouched.
+- T5: work-unit commit `24a25c9` (`ci(release): publish changelog notes
+  with each release`) on `feat/lrc-red-ttml`.
+- Review gate: RDD assessment over `9aa4ea0..24a25c9` reported
+  `risk: high` and `review_due: true` (`high_risk`). The candidate consent
+  was presented and the human chose to skip this candidate
+  (`declined_this_candidate`); no review lineage or receipt was created.
+  Under the high-risk RDD-off verification path, self-verification was
+  completed above and independent verification was run against commit
+  `24a25c9`.
+- Independent verification: PASS. Re-ran `git show --check`, `bash -n`,
+  extractor runs for `1.2.0`, `1.2.0-beta.1`, and missing `9.9.9`,
+  `yq eval '.'` on both workflow files, confirmed `bodyFile`/`prerelease`
+  wiring and absence of `generateReleaseNotes`, and confirmed the commit
+  contains only the 5 intended files (no unrelated dirty files or `.atl/`).
