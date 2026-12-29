@@ -7,7 +7,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
-## [1.2.0] - 2026-12-29
+## [1.1.1] - 2026-12-29
 
 ### Añadido
 
