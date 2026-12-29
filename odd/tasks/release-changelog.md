@@ -115,3 +115,6 @@ following the same release-notes approach used by LocalPlayer.
 - Follow-up 2026-12-29: the `v1.1.1` tag run failed because the changelog
   heading was still `[1.2.0]`. Renamed it to `[1.1.1]`, re-ran the extractor
   for `1.1.1`, and confirmed the generated body contains the 1.1.1 section.
+  Fixed in commit `4d1fc28` (`fix(release): match changelog section to v1.1.1
+  tag`). RDD assessment for `85844d4..4d1fc28` reported `risk: passive`,
+  `review_due: false` (`passive`).
