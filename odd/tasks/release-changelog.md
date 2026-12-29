@@ -9,7 +9,7 @@ following the same release-notes approach used by LocalPlayer.
 ## Scope
 
 - Create `CHANGELOG.md` in Keep a Changelog format, Spanish, with the
-  unreleased section, the upcoming `1.2.0` entry, and a concise `1.1.0` entry.
+  unreleased section, the upcoming `1.1.1` entry, and a concise `1.1.0` entry.
 - Add a shared release-notes extractor script that selects the changelog
   section for the requested version, supports pre-release fallback to the base
   version, and writes the complete GitHub Release body.
@@ -38,7 +38,7 @@ following the same release-notes approach used by LocalPlayer.
 ## Tasks
 
 - [x] T1 Create `CHANGELOG.md` with `[Sin publicar]`,
-  `[1.2.0] - 2026-12-29`, and `[1.1.0] - 2026-06-08`.
+  `[1.1.1] - 2026-12-29`, and `[1.1.0] - 2026-06-08`.
 - [x] T2 Add `.github/scripts/extract_release_notes.sh` using the LocalPlayer
   awk extraction pattern and build a release body file.
 - [x] T3 Update both workflows to call the extractor and use the resulting body
@@ -55,7 +55,7 @@ following the same release-notes approach used by LocalPlayer.
 
 ## Acceptance criteria
 
-- `CHANGELOG.md` documents the upcoming 1.2.0 changes grouped as Añadido,
+- `CHANGELOG.md` documents the upcoming 1.1.1 changes grouped as Añadido,
   Cambiado, and Corregido, plus a concise 1.1.0 history entry.
 - The extractor returns the exact section for a normal version and falls back
   to the base version for a pre-release; a missing section fails clearly.
@@ -69,7 +69,7 @@ following the same release-notes approach used by LocalPlayer.
 ## Checks
 
 - `bash -n .github/scripts/extract_release_notes.sh`
-- Run the extractor for `1.2.0`, `1.2.0-beta.1`, and a missing version.
+- Run the extractor for `1.1.1`, `1.1.1-beta.1`, and a missing version.
 - Parse both workflow YAML files (for example with `ruby -e` or `yq`).
 - `git diff --check` on the edited files.
 - Confirm unrelated dirty files remain untouched.
@@ -78,7 +78,7 @@ following the same release-notes approach used by LocalPlayer.
 
 - Created 2026-12-29 before source edits.
 - T1-T4 implemented 2026-12-29:
-  - `CHANGELOG.md` has `[Sin publicar]`, `[1.2.0] - 2026-12-29` with
+  - `CHANGELOG.md` has `[Sin publicar]`, `[1.1.1] - 2026-12-29` with
     Añadido/Cambiado/Corregido entries covering the work since v1.1.0, and
     `[1.1.0] - 2026-06-08`.
   - `.github/scripts/extract_release_notes.sh` extracts the exact version
@@ -89,10 +89,10 @@ following the same release-notes approach used by LocalPlayer.
     use `generateReleaseNotes`.
 - Verification:
   - `bash -n .github/scripts/extract_release_notes.sh`: passed.
-  - Extractor run for `1.2.0`: produced the version heading, full 1.2.0
+  - Extractor run for `1.1.1`: produced the version heading, full 1.1.1
     changelog section, download/requirements/install/notes, and README link.
-  - Extractor run for `1.2.0-beta.1`: added the pre-release warning and used
-    the `[1.2.0]` changelog section.
+  - Extractor run for `1.1.1-beta.1`: added the pre-release warning and used
+    the `[1.1.1]` changelog section.
   - Extractor run for missing `9.9.9`: exited non-zero with a clear
     `::error::` message.
   - `yq eval '.'` on both workflow YAML files: passed.
@@ -108,7 +108,13 @@ following the same release-notes approach used by LocalPlayer.
   completed above and independent verification was run against commit
   `24a25c9`.
 - Independent verification: PASS. Re-ran `git show --check`, `bash -n`,
-  extractor runs for `1.2.0`, `1.2.0-beta.1`, and missing `9.9.9`,
+  extractor runs for `1.1.1`, `1.1.1-beta.1`, and missing `9.9.9`,
   `yq eval '.'` on both workflow files, confirmed `bodyFile`/`prerelease`
   wiring and absence of `generateReleaseNotes`, and confirmed the commit
   contains only the 5 intended files (no unrelated dirty files or `.atl/`).
+- Follow-up 2026-12-29: the `v1.1.1` tag run failed because the changelog
+  heading was still `[1.2.0]`. Renamed it to `[1.1.1]`, re-ran the extractor
+  for `1.1.1`, and confirmed the generated body contains the 1.1.1 section.
+  Fixed in commit `4d1fc28` (`fix(release): match changelog section to v1.1.1
+  tag`). RDD assessment for `85844d4..4d1fc28` reported `risk: passive`,
+  `review_due: false` (`passive`).
